@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OPS extractor</title>
+<meta name="claude:search" content="Opens OnePlus .ops firmware in the browser and takes out apps, single files and whole partitions without uploading anything. Pick a file of several GB, watch its layers open, then save a small design kit of the SystemUI dropdown, the whole app, or anything else found by browsing or searching. Yellow and black with cut corners. Also: OPS unpacker, MSM firmware extractor, super.img and ext4 browser.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preload" as="style" id="fonts" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Chakra+Petch:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--hot:#fcee0a;--black:#0b0b0d;--cyan:#22e6f2;
+--top:light-dark(#fcee0a,#0b0b0d);--top-ink:light-dark(#0b0b0d,#fcee0a);--top-body:light-dark(#0b0b0d,#efeedd);
+--mid:light-dark(#0b0b0d,#201f07);--bg:light-dark(#fff,#131315);--ink:light-dark(#0b0b0d,#f1f0e4);--soft:light-dark(#5a594e,#b1b0a0);--line:light-dark(#d9d7c4,#34332a);--bad:light-dark(#b80028,#ff8095)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{height:100%;overscroll-behavior-y:contain}
+body{min-height:100%;margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3,.btn,.name-big,.box b{font-family:"Chakra Petch",Barlow,"Segoe UI",Roboto,sans-serif;font-weight:700}
+h1{font-size:clamp(36px,9vw,52px);line-height:1.05;margin:0 0 12px}
+h2{font-size:clamp(24px,5.5vw,32px);line-height:1.1;margin:0 0 6px}
+p{margin:0 0 12px;max-width:66ch}
+.band{padding:clamp(28px,5vw,56px) max(5vw,16px)}.band>*{max-width:1160px;margin-inline:auto}
+.top{flex:none;background:var(--top);color:var(--top-body)}.top:has(+main[hidden]){flex:1 0 auto}main{flex:none}.top h1{color:var(--top-ink)}
+.two{display:grid;gap:28px;align-items:center}
+@media(min-width:860px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px}}
+/* cut corners, as on the phone's own artwork */
+.cut{--c:14px;clip-path:polygon(0 0,calc(100% - var(--c)) 0,100% var(--c),100% 100%,var(--c) 100%,0 calc(100% - var(--c)))}
+button,input{font-family:inherit}
+.btn,button{font-size:17px;min-height:44px;border:0;cursor:pointer;color:inherit;background:none;padding:0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:13px 26px;background:var(--top-ink);color:var(--top);line-height:1.2;text-align:center}
+.btn.main{background:var(--cyan);color:var(--black)}.btn.alt{background:var(--hot);color:var(--black)}.btn.dim{background:#3b3a2c;color:#fff}
+.btn:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--cyan);outline-offset:-4px}.top :focus-visible,#pick:focus-visible+label{outline-color:light-dark(#0b0b0d,#22e6f2);outline-offset:3px}.btn:focus-visible,#pick:focus-visible+label{outline:3px solid light-dark(#fff,#0b0b0d);outline-offset:-7px}.btn.main:focus-visible,.btn.alt:focus-visible{outline-color:#0b0b0d}.btn.dim:focus-visible{outline-color:#fff}
+#files :focus-visible,.foot summary:focus-visible{outline-color:light-dark(#0b0b0d,#22e6f2)}#files .save:focus-visible{outline-color:light-dark(#22e6f2,#0b0b0d)}#files [aria-pressed=true]:focus-visible{outline-color:#0b0b0d}
+#pick{position:absolute;width:1px;height:1px;opacity:0}
+.fine{font-size:14px;color:light-dark(#4a4707,#b1b0a0);margin:12px 0 0}
+#problem{margin:18px 0 0;padding:12px 16px;background:#b80028;color:#fff;font-weight:500}
+#chosen{margin:18px 0 0;font-weight:600;overflow-wrap:anywhere}
+/* the layers of the firmware, one inside the other */
+.box{padding:10px 12px 12px;border:2px solid var(--top-ink);color:var(--top-ink);transition:background-color .25s;
+background:linear-gradient(to top right,#0000 calc(50% - 2px),currentColor 0 50%,#0000 0) right top/14px 14px no-repeat border-box,linear-gradient(to top right,#0000 50%,currentColor 0 calc(50% + 2px),#0000 0) left bottom/14px 14px no-repeat border-box}
+.box p{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 14px;margin:0;max-width:none}
+.box b{font-size:19px;overflow-wrap:anywhere}.box span{font-size:15px;font-weight:500}
+.box .box{margin-top:12px}.box.core{padding-block:16px}
+/* an opened layer is filled; the colours alternate, and whatever is still closed takes the colour that shows on its parent */
+.box.open{background:var(--top-ink);color:var(--top)}.box.open .box{border-color:var(--top);color:var(--top)}
+.box .box.open{background:var(--top);color:var(--top-ink);border-color:var(--top)}.box .box.open .box{border-color:var(--top-ink);color:var(--top-ink)}
+.box .box .box.open{background:var(--top-ink);color:var(--top);border-color:var(--top-ink)}.box .box .box.open>.box{border-color:var(--top);color:var(--top)}
+.box .box .box.core.open{background:var(--cyan);color:#0b0b0d;border-color:var(--cyan)}
+/* what was found */
+.mid{background:var(--mid);color:#fff}.mid h2{color:var(--hot)}
+.name-big{font-size:clamp(26px,7.4vw,44px);line-height:1.1;margin:0 0 6px;overflow-wrap:anywhere}
+.path{color:#c9c8bb;overflow-wrap:anywhere;font-size:15px}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin:18px 0 10px}
+.acts .btn{flex:0 1 auto}
+@media(max-width:560px){.acts{display:grid}.acts .btn{width:100%}}
+.sub{margin-top:28px;padding-top:20px;border-top:1px solid #45442f}.sub p{color:#dddccf}
+@media(min-width:860px){#dropdown>div{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:56px;align-items:end}.sub{margin:0;padding:0 0 0 56px;border:0;border-inline-start:1px solid #45442f}}
+/* files */
+.find{display:grid;gap:10px;margin:14px 0 6px}
+input[type=search]{width:100%;font:inherit;font-size:17px;padding:12px 14px;min-height:48px;border:2px solid var(--ink);border-radius:0;background:var(--bg);color:var(--ink);appearance:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{padding:0 14px;border:1px solid var(--soft);font-size:15px}
+.chips button[aria-pressed=true]{background:var(--hot);color:var(--black);border-color:var(--hot);font-weight:600}
+.where{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;margin:10px 0 0;font-size:15px}.where button{font-size:15px;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;text-align:start}.where .more{text-decoration:none;margin-bottom:12px}
+.list{list-style:none;margin:8px 0 0;padding:0;border-top:2px solid var(--ink)}
+.list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 14px;align-items:center;border-bottom:1px solid var(--line);padding:8px 0;min-height:60px}
+.list b{display:block;font-weight:500;overflow-wrap:anywhere}.list small{display:block;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+.list .go{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;text-align:start;width:100%;font-size:16px}
+.list .go::after{content:"";width:10px;height:10px;border:solid var(--ink);border-width:2.5px 2.5px 0 0;transform:rotate(45deg);margin-inline-end:8px}
+.save{padding:0 18px;background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;--c:9px}
+.more{margin-top:14px;padding:0 20px;border:2px solid var(--ink);font-weight:600}
+.none{padding:18px 0;color:var(--soft)}
+details{margin-top:40px}summary{cursor:pointer;min-height:44px;padding:8px 0}summary h2{display:inline}
+/* foot and progress */
+.foot{background:var(--top);color:var(--top-body)}.foot h2{color:var(--top-ink)}.foot a{color:inherit}
+pre{overflow-x:auto;font-size:13px;line-height:1.45;padding:14px;background:light-dark(#0b0b0d,#1d1d20);color:#f1f0e4;max-height:320px}
+.foot summary{font-weight:600}.foot details{margin-top:14px}
+#bar{position:fixed;inset:auto 0 0;z-index:5;background:#0b0b0d;color:#fff;border-top:3px solid var(--hot);padding:12px max(5vw,16px) 14px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center}
+#say{overflow-wrap:anywhere;font-weight:500}#bar.bad{border-top-color:#ff4d6d}
+#stop{padding:0 14px;color:var(--hot);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+#track{grid-column:1/-1;height:8px;background:#3b3a2c}#track i{display:block;height:100%;width:0;background:var(--hot)}
+body.busy{padding-bottom:110px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top" id="top">
+  <div class="two">
+    <div>
+      <h1>OPS extractor</h1>
+      <p>Open a OnePlus .ops firmware file and take out what you need: the dropdown app, any single file, or whole partitions. It is read on this device and never uploaded.</p>
+      <input type="file" id="pick"><label class="btn cut" for="pick" id="pick-text">Choose .ops file</label>
+      <p class="fine">Files of several GB are fine. Pick the original, not split pieces.</p>
+      <p id="chosen" hidden></p>
+      <p id="problem" role="alert" hidden></p>
+    </div>
+    <div class="box cut" id="l-ops"><p><b>.ops file</b><span>Encrypted index</span></p>
+      <div class="box cut" id="l-super"><p><b>super</b><span>Holds the partitions</span></p>
+        <div class="box cut" id="l-volumes"><p><b>system_ext</b><span>Holds the apps</span></p>
+          <div class="box cut core" id="l-app"><p><b>SystemUI</b><span>The dropdown</span></p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main id="out" hidden>
+  <section class="band mid" id="dropdown">
+    <div>
+      <div>
+        <h2 id="app-title">Dropdown app</h2>
+        <p class="name-big" id="app-name"></p>
+        <p class="path" id="app-path"></p>
+        <div id="kit"></div>
+      </div>
+      <div class="sub" id="whole"></div>
+    </div>
+  </section>
+  <section class="band" id="files">
+    <div>
+      <h2>All files</h2>
+      <p id="files-sum"></p>
+      <div class="find">
+        <label for="q" class="path" style="color:var(--soft)">Search by name or folder</label>
+        <input type="search" id="q" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+        <div class="chips" id="presets"></div>
+      </div>
+      <nav class="where" id="where" aria-label="Folder"></nav>
+      <ul class="list" id="list"></ul>
+      <button class="more" id="more" hidden></button>
+      <details id="images"><summary><h2>Partition images</h2></summary>
+        <p>Whole images as they are stored in the firmware, plus the partitions inside super.</p>
+        <ul class="list" id="image-list"></ul>
+      </details>
+    </div>
+  </section>
+  <footer class="band foot">
+    <div>
+      <h2>If something is missing</h2>
+      <p>Copy the report and paste it into the chat. It lists what was found in the file and which browser opened it.</p>
+      <button class="btn cut" id="copy">Copy report</button>
+      <details><summary>Show the report</summary><pre id="report"></pre></details>
+      <p class="fine">Index decryption is based on oppo_decrypt by B. Kerler (MIT License).</p>
+    </div>
+  </footer>
+</main>
+
+<div id="bar" hidden><span id="say"></span><button id="stop">Stop</button><div id="track"><i></i></div></div>
+
+<script id="engine">
+"use strict";
+/* Reads OnePlus .ops firmware in place: the picked file is only ever read in slices, never loaded whole
+   and never sent anywhere.
+
+   Everything that holds bytes is a "source": {size, read(off, len, direct)}. A source whose bytes sit
+   unchanged somewhere in the picked file also has map(off, len), which answers with segments:
+   {at, len} in that file, {fill, phase, len} for a repeated 32-bit value, {hole, len} for zeros, or
+   {lost, len} for data that belongs here but isn't in the file (reading it is an error, never zeros).
+   Layers (sparse image, super partition, ext4 file) are then just functions from ranges to ranges.
+
+   The index cipher (its constants and steps) comes from oppo_decrypt, https://github.com/bkerler/oppo_decrypt,
+   which carries this licence:
+
+   MIT License. Copyright (c) B. Kerler 2019-2022
+
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+   documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+   the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+   to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+   The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+   the Software.
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+   TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE. */
+const Ops = (() => {
+  const KB = 1024, MB = 1048576, PAGE = 256 * KB, CHUNK = 4 * MB;
+  const utf8 = new TextDecoder(), latin = new TextDecoder("latin1"), utf16 = new TextDecoder("utf-16le");
+  const enc = s => new TextEncoder().encode(s);
+  const view = b => new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const u64 = (d, o) => d.getUint32(o, true) + d.getUint32(o + 4, true) * 4294967296;
+  const up = (n, to) => Math.ceil(n / to) * to;
+  const cstr = (b, o, n) => { let e = o; while (e < o + n && b[e]) e++; return utf8.decode(b.subarray(o, e)); };
+
+  class OpsError extends Error { constructor(code, message) { super(message); this.name = "OpsError"; this.code = code; } }
+  const fail = (code, message) => { throw new OpsError(code, message); };
+
+  /* Lets the page repaint during long loops, and stops them when the person cancels. */
+  let lastPause = 0;
+  async function breathe(signal) {
+    if (signal?.aborted) fail("cancelled", "Stopped.");
+    const now = performance.now();
+    if (now - lastPause > 40) { await new Promise(r => setTimeout(r)); lastPause = performance.now(); }
+  }
+
+  /* ---------- sources ---------- */
+
+  class FileSource {
+    constructor(file) { this.file = file; this.size = file.size; this.root = this; this.pages = new Map(); this.bytesRead = 0; }
+    async raw(off, len) {
+      let b;
+      try { b = new Uint8Array(await this.file.slice(off, off + len).arrayBuffer()); }
+      catch (e) { fail("read", `The browser could not read the file at ${off} (${e.name || e}).`); }
+      if (b.length !== len) fail("read", `The browser returned ${b.length} of ${len} bytes at ${off}.`);
+      this.bytesRead += len;
+      return b;
+    }
+    page(n) {
+      let p = this.pages.get(n);
+      if (p) this.pages.delete(n);
+      else { p = this.raw(n * PAGE, Math.min(PAGE, this.size - n * PAGE)); p.catch(() => this.pages.delete(n)); }
+      this.pages.set(n, p);                                   // most recently used goes last
+      if (this.pages.size > 192) this.pages.delete(this.pages.keys().next().value);
+      return p;
+    }
+    async read(off, len, direct) {
+      bounds(this, off, len);
+      if (!len) return new Uint8Array(0);
+      if (direct || len > PAGE) return this.raw(off, len);
+      const a = Math.floor(off / PAGE), z = Math.floor((off + len - 1) / PAGE), o = off - a * PAGE;
+      const first = await this.page(a);
+      if (a === z) return first.subarray(o, o + len);
+      const out = new Uint8Array(len), k = PAGE - o;
+      out.set(first.subarray(o)); out.set((await this.page(z)).subarray(0, len - k), k);
+      return out;
+    }
+    map(off, len) { bounds(this, off, len); return [{ at: off, len }]; }
+  }
+
+  const bounds = (s, off, len) => { if (!(off >= 0 && len >= 0 && off + len <= s.size)) fail("range", `Tried to read ${len} bytes at ${off} of ${s.size}.`); };
+
+  /* A 32-bit value repeated over len bytes, starting at its byte number phase. */
+  const pattern = (fill, phase, len) => new Uint8Array(new Uint32Array(Math.ceil(len / 4)).fill(phase ? fill >>> phase * 8 | fill << 32 - phase * 8 : fill).buffer, 0, len);
+
+  /* A source defined by its map alone. */
+  function mapped(root, size, map) {
+    const s = { root, size, map(off, len) { bounds(s, off, len); return map(off, len); } };
+    s.read = async (off, len, direct) => {
+      const segs = s.map(off, len);
+      if (segs.length === 1 && segs[0].at !== undefined) return root.read(segs[0].at, len, direct);
+      const out = new Uint8Array(len);
+      let p = 0;
+      for (const g of segs) {
+        if (g.at !== undefined) for (let k = 0; k < g.len; k += CHUNK) { const n = Math.min(CHUNK, g.len - k); out.set(await root.read(g.at + k, n, direct), p + k); }
+        else if (g.lost) fail("lost", "Its data isn't in this file, which is probably an incomplete copy.");
+        else if (g.fill) out.set(pattern(g.fill, g.phase, g.len), p);
+        p += g.len;
+      }
+      return out;
+    };
+    return s;
+  }
+
+  function part(src, base, size) {
+    const s = { root: src.root, size, async read(off, len, direct) { bounds(s, off, len); return src.read(base + off, len, direct); } };
+    if (src.map) s.map = (off, len) => { bounds(s, off, len); return src.map(base + off, len); };
+    return s;
+  }
+
+  const memory = bytes => ({ size: bytes.length, async read(off, len) { bounds(this, off, len); return bytes.subarray(off, off + len); } });
+
+  /* Index of the last list item that starts at or before x. */
+  function floorIndex(list, x, key) {
+    let lo = 0, hi = list.length - 1, best = -1;
+    while (lo <= hi) { const m = lo + hi >> 1; if (list[m][key] <= x) { best = m; lo = m + 1; } else hi = m - 1; }
+    return best;
+  }
+
+  /* ---------- the .ops index ---------- */
+
+  const hexBytes = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
+  const KEY = (d => [0, 4, 8, 12].map(o => d.getUint32(o, true)))(view(hexBytes("d1b5e39e5eea049d671dd5abd2afcbaf")));
+  const BOXES = { mbox5: "608a3f2d686bd423510cd095bb40e976", mbox6: "aa69829e5ddeb13d30bb81a34665a3e1", mbox4: "c45d057199ddbbee29a16dc7adbfa43f" };
+  for (const k in BOXES) BOXES[k] = [...hexBytes(BOXES[k]), ...Array(48).fill(0)];
+
+  /* The AES S-box and its round tables, generated rather than listed. */
+  const SBOX = new Uint8Array(256), T0 = new Uint32Array(256), T1 = new Uint32Array(256), T2 = new Uint32Array(256), T3 = new Uint32Array(256);
+  for (let p = 1, q = 1, first = true; first || p !== 1; first = false) {
+    p = (p ^ p << 1 ^ (p & 128 ? 0x11b : 0)) & 255;
+    q ^= q << 1; q ^= q << 2; q ^= q << 4; q &= 255; if (q & 128) q ^= 9;
+    const r = n => q << n | q >> 8 - n;
+    SBOX[p] = (q ^ r(1) ^ r(2) ^ r(3) ^ r(4) ^ 0x63) & 255;
+  }
+  SBOX[0] = 0x63;
+  SBOX.forEach((s, x) => {
+    const d = (s << 1 ^ (s & 128 ? 0x11b : 0)) & 255, t = (d | s << 8 | s << 16 | (d ^ s) << 24) >>> 0;
+    T0[x] = t; T1[x] = t >>> 8 | t << 24; T2[x] = t >>> 16 | t << 16; T3[x] = t >>> 24 | t << 8;
+  });
+
+  function keystream(w, m) {
+    let a = w[0] ^ m[0], b = w[1] ^ m[1], c = w[2] ^ m[2], d = w[3] ^ m[3], k = 4;
+    for (let r = 0; r < 9; r++, k += 4) {
+      const e = T0[a & 255] ^ T3[b >>> 8 & 255] ^ T2[c >>> 16 & 255] ^ T1[d >>> 24] ^ m[k];
+      const f = T0[b & 255] ^ T3[c >>> 8 & 255] ^ T2[d >>> 16 & 255] ^ T1[a >>> 24] ^ m[k + 1];
+      const g = T0[c & 255] ^ T3[d >>> 8 & 255] ^ T2[a >>> 16 & 255] ^ T1[b >>> 24] ^ m[k + 2];
+      d = T0[d & 255] ^ T3[a >>> 8 & 255] ^ T2[b >>> 16 & 255] ^ T1[c >>> 24] ^ m[k + 3];
+      a = e; b = f; c = g;
+    }
+    const last = (p, q, r, s) => SBOX[p & 255] | SBOX[q >>> 8 & 255] << 8 | SBOX[r >>> 16 & 255] << 16 | SBOX[s >>> 24] << 24;
+    return [last(a, b, c, d) ^ m[k], last(b, c, d, a) ^ m[k + 3], last(c, d, a, b) ^ m[k + 2], last(d, a, b, c) ^ m[k + 1]];
+  }
+
+  function decrypt(data, box) {
+    const out = new Uint8Array(up(data.length, 16)), inp = new Uint8Array(out.length);
+    inp.set(data);
+    const s = view(inp), d = view(out);
+    let prev = KEY;
+    for (let p = 0; p < out.length; p += 16) {
+      const ks = keystream(prev, box);
+      prev = [0, 4, 8, 12].map(o => s.getUint32(p + o, true));
+      for (let i = 0; i < 4; i++) d.setUint32(p + i * 4, ks[i] ^ prev[i], true);
+    }
+    return out.subarray(0, data.length);
+  }
+
+  async function readIndex(root) {
+    if (root.size < 1024) return null;
+    const foot = await root.read(root.size - 512, 512), d = view(foot);
+    if (d.getUint32(16, true) !== 0x7CEF) return null;
+    const len = d.getUint32(24, true), found = { project: cstr(foot, 28, 16), version: cstr(foot, 44, 128), box: null, items: [] };
+    if (!len || len > 32 * MB) return found;
+    for (const at of new Set([root.size - 512 - (len + 512 - len % 512), d.getUint32(20, true) * 512])) {
+      if (at < 0 || at + len > root.size) continue;
+      const data = await root.read(at, len);
+      for (const [name, box] of [...Object.entries(BOXES), ["none", null]]) {
+        const open = b => box ? decrypt(b, box) : b;
+        if (!latin.decode(open(data.subarray(0, 64))).includes("xml ")) continue;
+        found.box = name; found.gone = d.getUint32(20, true) * 512 - at; found.xml = utf8.decode(open(data)); found.items = parseIndex(found.xml, root.size);
+        return found;
+      }
+    }
+    return found;
+  }
+
+  function parseIndex(xml, fileSize) {
+    const plain = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+    const text = s => s.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (m, dec, hex, name) => { const n = dec ? +dec : parseInt(hex, 16); return name ? plain[name] ?? m : n < 0x110000 ? String.fromCodePoint(n) : m; });
+    const stack = [], items = new Map();
+    for (const [, close, tag, rest, self] of xml.matchAll(/<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g)) {
+      if (close) { while (stack.length && stack.pop().tag !== tag); continue; }
+      const a = {};
+      for (const [, k, x, y] of rest.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[k] = text(x ?? y);
+      const up1 = stack.at(-1)?.a ?? {}, name = a.filename || a.Path, size = +a.SizeInByteInSrc, at = +a.FileOffsetInSrc * 512;
+      if (name && size > 0 && at >= 0) {
+        const label = a.label || up1.label || "", key = `${name}@${at}+${size}`;
+        if (items.has(key)) { if (label && !items.get(key).labels.includes(label)) items.get(key).labels.push(label); }
+        else items.set(key, {
+          name: name.split(/[\\/]/).pop(), labels: label ? [label] : [], at, size,
+          start: +(a.start_sector ?? up1.start_sector) || 0, sector: +(a.SECTOR_SIZE_IN_BYTES ?? up1.SECTOR_SIZE_IN_BYTES) || 4096,
+          encrypted: tag === "SAHARA" || stack.some(s => s.tag === "SAHARA"), missing: at + size > fileSize,
+        });
+      }
+      if (!self) stack.push({ tag, a });
+    }
+    return [...items.values()];
+  }
+
+  /* With no readable index, look for partition images themselves: they always start on a 512-byte boundary. */
+  async function carve(root, step, signal) {
+    const items = [], hex = n => n.toString(16).padStart(9, "0");
+    for (let at = 0; at < root.size;) {
+      await breathe(signal); step(at / root.size);
+      const n = Math.min(8 * MB, root.size - at), b = await root.read(at, n, true), d = view(b);
+      let next = at + n;
+      for (let o = 0; o + 512 <= n; o += 512) {
+        const m = d.getUint32(o, true), here = at + o;
+        let size = 0, name = "";
+        if (m === 0xED26FF3A && d.getUint16(o + 8, true) === 28 && d.getUint16(o + 10, true) === 12) {
+          try { size = (await openSparse(part(root, here, root.size - here), () => {}, signal)).stored; name = `sparse_${hex(here)}.img`; } catch (e) { if (e.code === "cancelled") throw e; }
+          if (size) { items.push({ name, labels: [], at: here, size }); next = here + up(size, 512); break; }
+        } else if (m === 0x616C4467 && here >= 4096 && d.getUint32(o + 4, true) === 52) {
+          const lp = await openSuper(part(root, here - 4096, root.size - here + 4096)).catch(() => null);
+          if (lp) { size = Math.min(lp.size, root.size - here + 4096); items.push({ name: `super_${hex(here)}.img`, labels: ["super"], at: here - 4096, size, missing: lp.size > size }); next = here - 4096 + size; break; }
+        } else if (d.getUint16(o + 56, true) === 0xEF53 && here >= 1024 && d.getUint16(o + 90, true) === 0 && d.getUint32(o + 24, true) < 7 && d.getUint32(o + 4, true)) {
+          size = d.getUint32(o + 4, true) * (1024 << d.getUint32(o + 24, true));
+          if (here - 1024 + size <= root.size) { items.push({ name: `ext4_${hex(here)}.img`, labels: [], at: here - 1024, size }); next = here - 1024 + size; break; }
+        }
+      }
+      at = Math.max(next, at + 512);
+    }
+    return items.map(i => ({ start: 0, sector: 4096, encrypted: false, missing: false, ...i }));
+  }
+
+  /* ---------- containers ---------- */
+
+  async function openSparse(src, step = () => {}, signal) {
+    const h = view(await src.read(0, 28)), bs = h.getUint32(12, true), total = h.getUint32(16, true), count = h.getUint32(20, true);
+    if (h.getUint32(0, true) !== 0xED26FF3A || h.getUint16(4, true) !== 1 || !bs || bs % 4) fail("format", "Damaged sparse image header.");
+    const hs = h.getUint16(10, true), list = [];
+    let pos = h.getUint16(8, true), blk = 0, cut = false, win = new Uint8Array(0), winAt = 0, want = 4 * KB;
+    for (let i = 0; i < count; i++) {
+      if (pos + hs > src.size) { cut = true; break; }
+      if (pos < winAt || pos + 16 > winAt + win.length && winAt + win.length < src.size) {
+        want = pos >= winAt && pos < winAt + win.length + want ? Math.min(want * 2, PAGE) : 4 * KB;     // headers close together: read further ahead
+        winAt = pos; win = await src.read(pos, Math.min(want, src.size - pos), true);
+        await breathe(signal); step(pos / src.size);
+      }
+      const d = view(win), o = pos - winAt, type = d.getUint16(o, true), n = d.getUint32(o + 4, true), len = d.getUint32(o + 8, true);
+      const bad = type < 0xCAC1 || type > 0xCAC4 || len < hs + (type === 0xCAC2 ? 4 : 0) || type === 0xCAC1 && len !== hs + n * bs;
+      if (bad || pos + len > src.size) {
+        cut = true;
+        if (bad && list.at(-1)?.at !== undefined) { const c = list.pop(); blk = c.from / bs; pos = c.at - hs; }      // the damage began in the data before this header
+        break;
+      }
+      if (type === 0xCAC1) list.push({ from: blk * bs, at: pos + hs });
+      else if (type === 0xCAC2) list.push({ from: blk * bs, fill: d.getUint32(o + hs, true) });
+      else if (type === 0xCAC3) list.push({ from: blk * bs, hole: true });
+      if (type !== 0xCAC4) blk += n;
+      pos += len;
+    }
+    const end = blk * bs, size = Math.max(total, blk) * bs, reach = list.reduce((e, c, i) => c.hole ? e : list[i + 1]?.from ?? end, 0);
+    if (size > end) list.push({ from: end, [cut ? "lost" : "hole"]: true });
+    const out = mapped(src.root, size, (off, len) => {
+      const segs = [];
+      for (let i = floorIndex(list, off, "from"); len > 0; i++) {
+        const c = list[i], n = Math.min(len, (list[i + 1]?.from ?? size) - off);
+        if (n <= 0) continue;
+        if (c.at !== undefined) segs.push(...src.map(c.at + off - c.from, n));
+        else if (c.fill !== undefined) segs.push({ fill: c.fill, phase: off & 3, len: n });
+        else segs.push(c.lost ? { lost: true, len: n } : { hole: true, len: n });
+        off += n; len -= n;
+      }
+      return segs;
+    });
+    out.stored = Math.min(pos, src.size); out.cut = cut; out.reach = reach;      // reach: where its last stored block ends
+    return out;
+  }
+
+  /* Several images that describe one partition: each fills the holes the ones before it leave. What none of them
+     covers is zeros up to the address known, and missing data after it. */
+  function overlay(root, pieces, known) {
+    const from = (k, off, len, lost) => {
+      if (len <= 0) return [];
+      if (k === pieces.length) { const n = lost ? 0 : Math.max(0, Math.min(len, known - off)); return [{ hole: true, len: n }, { lost: true, len: len - n }].filter(g => g.len); }
+      const { base, src } = pieces[k], a = Math.min(Math.max(off, base), off + len), z = Math.max(a, Math.min(off + len, base + src.size)), out = from(k + 1, off, a - off, lost);
+      if (z > a) { let p = a; for (const g of src.map(a - base, z - a)) { out.push(...g.hole || g.lost ? from(k + 1, p, g.len, lost || g.lost) : [g]); p += g.len; } }
+      return out.concat(from(k + 1, z, off + len - z, lost));
+    };
+    return mapped(root, Math.max(...pieces.map(p => p.base + p.src.size)), (off, len) => from(0, off, len));
+  }
+
+  /* The "super" partition: a table of logical partitions, each a list of extents. */
+  async function openSuper(src) {
+    let geo = null;
+    for (const at of [4096, 8192]) {
+      if (at + 52 > src.size) break;
+      const d = view(await src.read(at, 52));
+      if (d.getUint32(0, true) === 0x616C4467) { geo = { max: d.getUint32(40, true), slots: d.getUint32(44, true) }; break; }
+    }
+    if (!geo || geo.max < 512 || geo.max > 16 * MB) return null;
+    const same = async (x, b, o) => new Uint8Array(await crypto.subtle.digest("SHA-256", x)).every((v, i) => v === b[o + i]);
+    /* One table per slot, then a backup of each. The first with the right checksums wins, or else the first that makes sense. */
+    for (const strict of globalThis.crypto?.subtle ? [true, false] : [false]) for (let s = 0; s < geo.slots * 2; s++) {
+      const at = 12288 + s * geo.max;
+      if (at + geo.max > src.size) break;
+      const b = await src.read(at, geo.max).catch(e => { if (e.code === "read") throw e; }), d = b && view(b);
+      if (!b || d.getUint32(0, true) !== 0x414C5030) continue;
+      const base = d.getUint32(8, true);
+      if (strict && !(await same(b.slice(0, base).fill(0, 12, 44), b, 12) && await same(b.subarray(base, base + d.getUint32(44, true)), b, 48))) continue;
+      if ([80, 92, 116].some(o => !d.getUint32(o + 8, true) || base + d.getUint32(o, true) + d.getUint32(o + 4, true) * d.getUint32(o + 8, true) > geo.max)) continue;
+      const rows = (o, f) => Array.from({ length: d.getUint32(o + 4, true) }, (_, i) => f(base + d.getUint32(o, true) + i * d.getUint32(o + 8, true)));
+      const extents = rows(92, o => ({ len: u64(d, o) * 512, type: d.getUint32(o + 8, true), at: u64(d, o + 12) * 512, dev: d.getUint32(o + 20, true) }));
+      const parts = rows(80, o => ({ name: cstr(b, o, 36), list: extents.slice(d.getUint32(o + 40, true), d.getUint32(o + 40, true) + d.getUint32(o + 44, true)) }));
+      const size = rows(116, o => u64(d, o + 16))[0] || src.size;
+      for (const p of parts) {
+        let from = 0;
+        const list = p.list.map(e => { const r = { ...e, from }; from += e.len; return r; });
+        p.size = from;
+        p.src = mapped(src.root, from, (off, len) => {
+          const segs = [];
+          for (let i = floorIndex(list, off, "from"); len > 0; i++) {
+            const e = list[i], n = Math.min(len, e.from + e.len - off), at = e.at + off - e.from;
+            if (e.type !== 0) segs.push({ hole: true, len: n }); else if (e.dev > 0 || at + n > src.size) segs.push({ lost: true, len: n }); else segs.push(...src.map(at, n));
+            off += n; len -= n;
+          }
+          return segs;
+        });
+      }
+      return { parts, size };
+    }
+    return null;
+  }
+
+  /* ---------- file systems: each gives {type, list(), open(file)} ---------- */
+
+  const KIND = { 0x8000: "file", 0x4000: "dir", 0xA000: "link" };
+
+  async function walk(fs, rootNode, step, signal) {
+    const files = [], problems = [], dirs = [["", rootNode]], seen = new Set([rootNode]);
+    let done = 0;
+    while (dirs.length) {
+      const [path, id] = dirs.pop();
+      let names = [];
+      try { if (id === rootNode && KIND[(await fs.node(id)).mode & 0xF000] !== "dir") fail("format", "Damaged folder."); names = await fs.names(id); } catch (e) { if (e.code === "read") throw e; problems.push(`${path || "/"}: ${e.message}`); }
+      for (const [name, child] of names) {
+        await breathe(signal);
+        const p = `${path}/${name}`;
+        try {
+          const node = await fs.node(child), kind = KIND[node.mode & 0xF000];
+          if (kind === "dir") { if (!seen.has(child)) { seen.add(child); dirs.push([p, child]); } }
+          else if (!(node.mode & 0xF000)) fail("format", "Damaged entry.");
+          else if (kind) files.push({ path: p, size: node.size, id: child, link: kind === "link" ? utf8.decode(await (await fs.content(node)).read(0, Math.min(node.size, 4096))) : undefined });
+        } catch (e) { if (e.code === "read" || e.code === "cancelled") throw e; problems.push(`${p}: ${e.message}`); }
+      }
+      step(++done / (done + dirs.length));
+    }
+    files.sort((a, b) => a.path < b.path ? -1 : 1);
+    return { files, problems };
+  }
+
+  async function openExt4(src) {
+    const b = await src.read(1024, 1024), d = view(b), bs = 1024 << d.getUint32(24, true), features = d.getUint32(96, true);
+    if (features & 0x19) fail("unsupported", `This ext4 image uses a layout this page can't read (0x${features.toString(16)}).`);
+    const perGroup = d.getUint32(40, true), nodeSize = d.getUint32(76, true) ? d.getUint16(88, true) : 128;
+    const wide = features & 0x80 ? Math.max(64, d.getUint16(254, true)) : 32, groups = (d.getUint32(20, true) + 1) * bs, inodes = d.getUint32(0, true);
+    const node = async id => {
+      if (!(id > 0 && id <= inodes)) fail("format", `Bad inode ${id}.`);
+      const g = Math.floor((id - 1) / perGroup), gd = view(await src.read(groups + g * wide, wide));
+      const table = gd.getUint32(8, true) + (wide >= 64 ? gd.getUint32(40, true) * 4294967296 : 0);
+      const n = await src.read(table * bs + (id - 1) % perGroup * nodeSize, 128), v = view(n), mode = v.getUint16(0, true);
+      return { mode, flags: v.getUint32(32, true), size: v.getUint32(4, true) + ((mode & 0xF000) === 0x8000 ? v.getUint32(108, true) * 4294967296 : 0), block: n.slice(40, 100) };
+    };
+    const runs = async n => {                                       // [{from, n, at}] in blocks; gaps are holes
+      const list = [];
+      let nodes = 0;
+      const add = (from, count, at) => {                            // always in order, or the file is damaged
+        const l = list.at(-1), end = l ? l.from + l.n : 0;
+        if (from < end || !count) fail("format", "Damaged extent list.");
+        if (l && end === from && l.at + l.n === at) l.n += count; else list.push({ from, n: count, at });
+      };
+      const tree = async (b, above) => {
+        const d = view(b), depth = d.getUint16(6, true), k = d.getUint16(2, true);
+        if (d.getUint16(0, true) !== 0xF30A || depth >= above || 12 + k * 12 > b.length) fail("format", "Damaged extent list.");
+        for (let i = 0; i < k; i++) {
+          const o = 12 + i * 12;
+          if (depth && ++nodes > 20000) fail("format", "Damaged extent list.");       // far beyond any real file: branches that share their blocks
+          if (depth) { await tree(await src.read((d.getUint16(o + 8, true) * 4294967296 + d.getUint32(o + 4, true)) * bs, bs), depth); continue; }
+          const len = d.getUint16(o + 4, true);
+          if (len <= 32768) add(d.getUint32(o, true), len, d.getUint16(o + 6, true) * 4294967296 + d.getUint32(o + 8, true));    // longer means reserved but never written
+        }
+      };
+      if (n.flags & 0x80000) { await tree(n.block, 6); return list; }
+      const per = bs / 4, blocks = Math.ceil(n.size / bs), d = view(n.block);
+      let from = 0;
+      const indirect = async (at, depth) => {
+        const span = per ** depth;
+        if (!at) { from += span; return; }
+        if (!depth) { add(from++, 1, at); return; }
+        const t = view(await src.read(at * bs, bs));
+        for (let i = 0; i < per && from < blocks; i++) await indirect(t.getUint32(i * 4, true), depth - 1);
+      };
+      for (let i = 0; i < 15 && from < blocks; i++) await indirect(d.getUint32(i * 4, true), Math.max(0, i - 11));
+      return list;
+    };
+    const content = async n => {
+      if ((n.mode & 0xF000) === 0xA000 && n.size < 60 && !(n.flags & 0x80000)) return memory(n.block.subarray(0, n.size));
+      if (n.flags & 0x10000000) { if (n.size > 60) fail("unsupported", "Stored inline, which this page can't read."); return memory(n.block.subarray(0, n.size)); }
+      if (n.flags & 0x800) fail("unsupported", "Encrypted by the file system.");
+      const list = await runs(n);
+      return mapped(src.root, n.size, (off, len) => {
+        const segs = [];
+        for (let i = floorIndex(list, Math.floor(off / bs), "from"); len > 0;) {      // off is never before run i
+          const r = list[i], end = r ? (r.from + r.n) * bs : 0;
+          let k;
+          if (off < end) { k = Math.min(len, end - off); segs.push(...src.map(r.at * bs + off - r.from * bs, k)); }
+          else { const next = list[++i]; k = Math.min(len, next ? next.from * bs - off : len); if (k) segs.push({ hole: true, len: k }); }
+          off += k; len -= k;
+        }
+        return segs;
+      });
+    };
+    const names = async id => {
+      const n = await node(id);
+      if (n.flags & 0x10000000) fail("unsupported", "Folder stored inline.");
+      if (n.size > 64 * MB) fail("format", "Damaged folder.");
+      const b = await readAll(await content(n)), d = view(b), out = [];
+      for (let o = 0; o + 8 <= b.length;) {
+        const child = d.getUint32(o, true), len = d.getUint16(o + 4, true), k = b[o + 6];
+        if (len < 8 || o + len > b.length) fail("format", "Damaged folder.");
+        if (child) { const name = utf8.decode(b.subarray(o + 8, o + 8 + k)); if (name !== "." && name !== "..") out.push([name, child]); }
+        o += len;
+      }
+      return out;
+    };
+    const fs = { type: "ext4", label: cstr(b, 120, 16), node, names, content };
+    return { type: "ext4", label: fs.label, list: (step, signal) => walk(fs, 2, step, signal), open: async f => content(await node(f.id)) };
+  }
+
+  async function openErofs(src) {
+    const b = await src.read(1024, 128), d = view(b), bits = b[12], bs = 1 << bits, meta = d.getUint32(40, true) * bs, features = d.getUint32(80, true), padded = features & 1;
+    const node = async id => {
+      const at = meta + id * 32, n = await src.read(at, Math.min(64, src.size - at)), v = view(n), f = v.getUint16(0, true), x = v.getUint16(2, true);
+      return { mode: v.getUint16(4, true), layout: f >> 1 & 7, size: f & 1 ? u64(v, 8) : v.getUint32(8, true), at: v.getUint32(16, true), tail: at + (f & 1 ? 64 : 32) + (x ? 12 + (x - 1) * 4 : 0) };
+    };
+    /* Compressed files: a list of clusters, each {from, at, blocks, plain}. */
+    const clusters = async n => {
+      const h = up(n.tail, 8), v = view(await src.read(h, 8)), advise = v.getUint16(4, true), lbits = bits + (v.getUint8(7) & 7), size = 1 << lbits, count = Math.ceil(n.size / size), big = advise & 6;
+      if (v.getUint8(7) & 128 || advise & 0x28 || v.getUint8(6)) fail("unsupported", "Compressed in a way this page can't read.");
+      const list = [];
+      let i = 0, acc = 0;
+      const entry = (type, lo, at) => {
+        if (type !== 2) list.push({ from: i * size + lo, at, blocks: 1, plain: type === 0, shift: advise & 16 });
+        else if (big && lo & 0x800 && list.length) list.at(-1).blocks = lo & 0x7FF;
+        i++;
+      };
+      if (n.layout === 1) {
+        const t = view(await src.read(h + 16, count * 8));
+        while (i < count) { const o = i * 8, type = t.getUint16(o, true) & 3; entry(type, t.getUint16(o + (type === 2 ? 4 : 2), true), t.getUint32(o + 4, true)); }
+        return list;
+      }
+      let pos = h + 8;
+      const lead = (32 - pos % 32) / 4 % 8, dense = advise & 1 && lead < count ? Math.floor((count - lead) / 16) * 16 : 0;
+      while (i < count) {
+        const two = i >= lead && i < lead + dense, per = two ? 16 : 2, bytes = two ? 32 : 8, width = (bytes - 4) * 8 / per;
+        const p = await src.read(pos, bytes), t = view(p);
+        acc = t.getUint32(bytes - 4, true) + (big ? 0 : 1);
+        let single = false;
+        for (let k = 0; k < per; k++) {
+          const at = k * width, raw = t.getUint32(Math.min(at >> 3, bytes - 4), true) >>> at - Math.min(at >> 3, bytes - 4) * 8, lo = raw & 0xFFF, type = raw >>> 12 & 3;
+          if (i >= count) break;
+          if (type !== 2) { if (big && single) acc++; entry(type, lo, acc); if (!big) acc++; single = true; }
+          else { if (big && lo & 0x800) acc += lo & 0x7FF; single = false; entry(type, lo, 0); }
+        }
+        pos += bytes;
+      }
+      return list;
+    };
+    const content = async n => {
+      if (n.layout === 0) return part(src, n.at * bs, n.size);
+      if (n.layout === 2) {
+        const head = (Math.ceil(n.size / bs) - 1) * bs;
+        return mapped(src.root, n.size, (off, len) => {
+          const k = Math.max(0, Math.min(len, head - off));
+          return [...k ? src.map(n.at * bs + off, k) : [], ...len > k ? src.map(n.tail + off + k - head, len - k) : []];
+        });
+      }
+      if (n.layout === 4) {
+        const size = bs << (n.at & 31), wide = n.at & 32, t = view(await src.read(up(n.tail, wide ? 8 : 4), Math.ceil(n.size / size) * (wide ? 8 : 4)));
+        return mapped(src.root, n.size, (off, len) => {
+          const segs = [];
+          while (len > 0) {
+            const i = Math.floor(off / size), k = Math.min(len, (i + 1) * size - off), at = t.getUint32(wide ? i * 8 + 4 : i * 4, true);
+            segs.push(...at === 0xFFFFFFFF ? [{ hole: true, len: k }] : src.map(at * bs + off - i * size, k)); off += k; len -= k;
+          }
+          return segs;
+        });
+      }
+      const list = await clusters(n);
+      if (list.at(-1)?.from === n.size) list.pop();                 // an entry that only marks the end
+      if (n.size && (list[0]?.from !== 0 || list.some((c, i) => c.from >= (list[i + 1]?.from ?? n.size)))) fail("format", "Damaged compressed file.");
+      let hot = -1, bytes = null;
+      const s = { size: n.size };
+      s.read = async (off, len) => {
+        bounds(s, off, len);
+        const out = new Uint8Array(len);
+        for (let p = 0, i = floorIndex(list, off, "from"); p < len; i++) {
+          const c = list[i], size = (list[i + 1]?.from ?? n.size) - c.from, o = off + p - c.from, k = Math.min(len - p, size - o);
+          if (hot !== i) {
+            const raw = await src.read(c.at * bs, c.blocks * bs);
+            if (c.plain) { const at = c.shift ? c.from % bs : 0; bytes = new Uint8Array(size); for (let j = 0; j < size; j++) bytes[j] = raw[(at + j) % raw.length]; }
+            else { let z = 0; if (padded) while (z < bs && !raw[z]) z++; bytes = lz4(raw.subarray(z), size); }
+            hot = i;
+          }
+          out.set(bytes.subarray(o, o + k), p); p += k;
+        }
+        return out;
+      };
+      return s;
+    };
+    const names = async id => {
+      const n = await node(id), out = [];
+      if (n.size > 64 * MB) fail("format", "Damaged folder.");
+      const all = await readAll(await content(n));
+      for (let o = 0; o < all.length; o += bs) {
+        const p = all.subarray(o, o + bs), v = view(p), count = v.getUint16(8, true) / 12;
+        if (count % 1 || !count || count * 12 > p.length) fail("format", "Damaged folder.");
+        for (let i = 0; i < count; i++) {
+          const a = v.getUint16(i * 12 + 8, true), z = i + 1 < count ? v.getUint16(i * 12 + 20, true) : p.length, name = cstr(p, a, z - a);
+          if (name !== "." && name !== "..") out.push([name, u64(v, i * 12)]);
+        }
+      }
+      return out;
+    };
+    const fs = { node, names, content };
+    return { type: "erofs", label: cstr(b, 64, 16), list: (step, signal) => walk(fs, d.getUint16(14, true), step, signal), open: async f => content(await node(f.id)) };
+  }
+
+  function lz4(src, size) {
+    const out = new Uint8Array(size);
+    let s = 0, o = 0;
+    const more = n => { let b; if (n === 15) do { b = src[s++]; n += b; } while (b === 255); return n; };
+    while (o < size) {
+      const token = src[s++], lit = Math.min(more(token >> 4), size - o);
+      if (s + lit > src.length || token === undefined) fail("format", "Damaged compressed data.");
+      out.set(src.subarray(s, s + lit), o); s += lit; o += lit;
+      if (o >= size) break;
+      const dist = src[s] | src[s + 1] << 8; s += 2;
+      const len = Math.min(more(token & 15) + 4, size - o);
+      if (!dist || dist > o) fail("format", "Damaged compressed data.");
+      if (dist >= len) out.copyWithin(o, o - dist, o - dist + len); else for (let i = 0; i < len; i++) out[o + i] = out[o + i - dist];
+      o += len;
+    }
+    return out;
+  }
+
+  async function detect(src) {
+    if (src.size < 4) return "data";
+    const b = await src.read(0, Math.min(8192, src.size)), d = view(b), u = o => o + 4 <= b.length ? d.getUint32(o, true) : 0;
+    if (u(0) === 0xED26FF3A) return "sparse";
+    if (u(4096) === 0x616C4467) return "super";
+    if (b.length >= 2048 && d.getUint16(1080, true) === 0xEF53) return "ext4";
+    if (u(1024) === 0xE0F5E1E2) return "erofs";
+    if (u(1024) === 0xF2F52010) return "f2fs";
+    if (u(0) === 0x04034B50 || u(0) === 0x08074B50) return "zip";
+    if (u(0) === 0x464C457F) return "elf";
+    if (u(0) === 0x52444E41) return "boot";
+    if (u(0) === 0x30425641) return "vbmeta";
+    if (u(0) === 0x21726152) return "rar";
+    if (u(0) === 0xAFBC7A37) return "7z";
+    if (b.length >= 512 && d.getUint16(510, true) === 0xAA55) return "fat";
+    if (b.length >= 22) { const t = await src.read(src.size - 22, 22).catch(e => { if (e.code === "read") throw e; }); if (t && view(t).getUint32(0, true) === 0x06054B50) return "zip"; }
+    return "data";
+  }
+
+  async function readAll(src, step, signal) {
+    if (src.size <= CHUNK) return src.read(0, src.size);
+    const out = new Uint8Array(src.size);
+    for (let o = 0; o < src.size; o += CHUNK) { out.set(await src.read(o, Math.min(CHUNK, src.size - o)), o); step?.(o / src.size); await breathe(signal); }
+    return out;
+  }
+
+  /* ---------- opening a firmware ---------- */
+
+  /* hooks: progress(fraction or null, text), layer(name, detail), signal, search (find partitions without the index).
+     fw.cut means that part of the file is missing. */
+  async function open(file, hooks = {}) {
+    const progress = hooks.progress ?? (() => {}), layer = hooks.layer ?? (() => {}), signal = hooks.signal, t0 = performance.now();
+    const root = new FileSource(file), fw = { file: file.name || "file", size: file.size, kind: "ops", project: "", version: "", images: [], volumes: [], notes: [], cut: false, root };
+    const note = s => fw.notes.push(s);
+    if (!file.size) fail("empty", "This file is empty.");
+    progress(0, "Reading the index");
+    const index = await readIndex(root), type = index ? "ops" : await detect(root);
+    if (index) {
+      Object.assign(fw, { project: index.project, version: index.version, box: index.box, xml: index.xml });
+      fw.images = hooks.search ? [] : index.items; fw.cut = !!hooks.search;
+      if (!index.box) note("The index uses a key this page doesn't know, so partitions were found by searching for them.");
+      else if (!index.items.length) note("The index was decrypted but lists no files.");
+      const cut = fw.images.filter(i => i.missing);
+      if (cut.length) fw.cut = true, note(`This file is incomplete: ${cut.length} of ${fw.images.length} parts lie past its end.`);
+    } else if (type === "zip") {
+      const zip = await openZip(root).catch(() => null);
+      if (zip?.some(e => e.name === "AndroidManifest.xml")) { fw.kind = "apk"; fw.apps = [{ path: "/" + fw.file, size: root.size, src: root }]; fw.ms = performance.now() - t0; return fw; }
+      const inner = zip?.filter(e => /\.ops$/i.test(e.name)) ?? [], whole = inner.find(e => e.method === 0 && e.size === e.csize);
+      if (whole) { const src = await zip.data(whole), at = src.map(0, 1)[0].at; return open(Object.assign(file.slice(at, at + whole.size), { name: whole.name.split("/").pop() }), hooks); }
+      if (!zip) fail("zip-part", "This ZIP is not whole: its download stopped early, or it is one piece of a split ZIP. Download it again, or pick the original .ops file.");
+      fail("zip", inner.length ? `The firmware is still packed inside this ZIP (${inner[0].name}). Extract the ZIP first, then pick the .ops file.` : "This ZIP has no .ops file in it.");
+    } else if (type === "rar" || type === "7z") fail("zip", `This is a ${type.toUpperCase()} archive. Extract it first, then pick the .ops file inside.`);
+    else if (type !== "data") { fw.kind = "image"; fw.images = [{ name: fw.file, labels: [], at: 0, size: root.size, start: 0, sector: 4096, encrypted: false, missing: false }]; }
+    else if (/\.(z\d\d|\d{3})$/i.test(fw.file)) fail("zip-part", "This is one piece of a split file. Pick the original .ops file instead of the pieces.");
+    else if (!/\.ops$/i.test(fw.file)) fail("unknown", "This isn't an .ops file, or its end is missing.");
+    else fw.cut = true, note("The end of this file is missing, so it is probably an incomplete copy. Partitions were found by searching for them.");
+    if (fw.kind === "ops" && !fw.images.length) { fw.images = await carve(root, f => progress(f, "Searching for partitions"), signal); if (!fw.images.length) fail("nothing", index ? "No partitions were found in this file. It may be damaged." : "This file is incomplete: its end is missing, and no whole partition was found in it. Copy or download it again."); }
+    layer("ops", { count: fw.images.length });
+
+    /* What is each image, and how does it look once unpacked from its sparse form? */
+    for (const [i, im] of fw.images.entries()) {
+      im.src = im.missing ? part(root, im.at, Math.max(0, root.size - im.at)) : part(root, im.at, im.size);
+      if (im.encrypted) { im.type = "loader"; continue; }
+      try {
+        im.type = await detect(im.src); im.raw = im.src;
+        im.headless = im.type === "data" && !(await im.src.read(0, Math.min(4, im.src.size))).some(x => x);      // starts with zeros
+        if (im.type === "sparse") {
+          im.sparse = true;
+          im.raw = await openSparse(im.src, f => progress((i + f) / fw.images.length, `Mapping ${im.name}`), signal);
+          im.type = await detect(im.raw);
+          if (im.raw.cut) { im.missing = true; note(`${im.name} is cut short or damaged, so some of its files can't be read.`); }
+        }
+      } catch (e) { if (e.code === "read" || e.code === "cancelled") throw e; im.error = e.message; im.raw = null; note(`${im.name}: ${e.message}`); }
+      await breathe(signal);
+    }
+
+    /* Join images that are pieces of one partition: same label (or same leading name) and no header of their own.
+       Firmware for several carriers holds a set for each, such as super.0.ID.img and super.1.ID.img, so names decide between sets. */
+    const stem = i => i.name.toLowerCase().match(/^[a-z]+(?:_[a-z]+)*/)?.[0] ?? i.name, words = i => i.name.toLowerCase().split(/[^a-z\d]+/);
+    const family = (a, b) => a.labels.some(l => b.labels.includes(l)) || !a.labels.length && !b.labels.length && stem(a) === stem(b) && a.raw?.size === b.raw?.size;
+    const sameSet = (a, b) => { const x = words(a), y = words(b), d = x.flatMap((w, i) => w === y[i] ? [] : [i]); return x.length === y.length && d.length === 1 && /^\d+$/.test(x[d[0]] + y[d[0]]); };
+    const supers = fw.images.filter(i => i.raw && i.type === "super"), heads = fw.images.filter(i => supers.includes(i) || i.raw && /^(ext4|erofs)$/.test(i.type) && !supers.some(s => family(i, s)));
+    if (index?.box && !heads.length && !hooks.search) try {
+      const again = await open(file, { ...hooks, search: true });
+      again.notes.unshift(...fw.notes, "The index led to no partition, so they were found by searching.");
+      return again;
+    } catch (e) { if (e.code !== "nothing") throw e; }
+    const empty = fw.images.find(i => i.headless && i.labels.includes("super"));
+    if (empty && !supers.length) fw.cut = true, note(`${empty.name} starts with zeros instead of its header, so this copy is damaged.`);
+    else if (!heads.length) note("None of the images holds partitions that this page can open.");
+    const owner = new Map(), found = [];
+    for (const [n, p] of fw.images.entries()) {
+      const sets = p.encrypted || heads.includes(p) ? [] : heads.filter(h => family(p, h)), same = sets.filter(h => sameSet(p, h));
+      if (sets.length) owner.set(p, same.length === 1 ? same[0] : sets.findLast(h => fw.images.indexOf(h) < n) ?? sets[0]);
+      if (sets.length > 1 && same.length !== 1) note(`${p.name} could belong to any of ${sets.length} sets; it was joined to ${owner.get(p).name}.`);
+    }
+    for (const head of heads) {
+      const wiped = i => head.sparse && i.headless && !i.sparse, set = fw.images.filter(i => owner.get(i) === head), pieces = set.filter(i => i.raw && !wiped(i));
+      const gap = set.some(i => i.error || wiped(i) || i.missing && !i.raw?.cut);      // then anything that no piece covers may belong to the damaged one
+      if (gap) note(`${head.name}: at least one of its pieces is damaged or missing.`);
+      let src = head.raw;
+      if (pieces.length || gap || fw.cut) {
+        const low = Math.min(head.start, ...pieces.map(p => p.start));
+        const parts = [head, ...pieces].map(p => ({ base: (p.start - low) * p.sector, src: p.raw }));
+        src = overlay(root, parts, gap ? 0 : fw.cut ? Math.max(...parts.map(p => p.base + (p.src.reach ?? p.src.size))) : Infinity);
+        head.pieces = pieces.map(p => p.name); pieces.forEach(p => p.pieceOf = head.name);
+      }
+      if (head.type !== "super") { found.push({ name: (head.labels[0] || head.name.replace(/\.\w+$/, "")), from: head, src }); continue; }
+      const lp = await openSuper(src).catch(e => { if (e.code === "read") throw e; });
+      if (!lp) { note(`${head.name}: its partition table can't be read.`); continue; }
+      layer("super", { name: head.name, size: head.size, count: lp.parts.filter(p => p.size).length });
+      head.logical = lp.parts.filter(p => p.size).map(p => ({ name: p.name, size: p.size }));
+      for (const p of lp.parts) if (p.size) found.push({ name: p.name, from: head, src: p.src, logical: true });
+    }
+
+    const counted = () => layer("volumes", { count: fw.volumes.filter(v => v.files.length).length, files: fw.volumes.reduce((n, v) => n + v.files.length, 0) });
+    for (const [i, v] of found.entries()) {
+      const vol = { name: v.name, image: v.from.name, logical: !!v.logical, size: v.src.size, src: v.src, type: "data", files: [], problems: [] };
+      fw.volumes.push(vol);
+      const say = f => progress((i + f) / found.length, `Listing ${v.name}`);
+      say(0);
+      try {
+        vol.type = await detect(v.src);
+        if (vol.type !== "ext4" && vol.type !== "erofs") { if (vol.type === "f2fs") vol.error = "Uses F2FS, which this page can't open."; continue; }
+        vol.fs = await (vol.type === "ext4" ? openExt4 : openErofs)(v.src);
+        const r = await vol.fs.list(say, signal);
+        vol.files = r.files; vol.problems = r.problems;
+        for (const f of vol.files) f.vol = vol;
+        if (r.problems.length) note(`${v.name}: ${r.problems.length} entries could not be read (${r.problems[0]})`);
+        counted();
+      } catch (e) { if (e.code === "read" || e.code === "cancelled") throw e; vol.error = e.message; note(`${v.name}: ${e.message}`); }
+    }
+    fw.files = fw.volumes.flatMap(v => v.files);
+    if (index?.gone > 0 && (hooks.search || !fw.files.length || fw.notes.length)) {
+      fw.cut = true; fw.gone = index.gone;
+      fw.notes.unshift(`This file is incomplete: ${size(index.gone)} is missing before its end, so its parts aren't where the index says. If it was split, pick the joined original.`);
+    }
+    fw.apps = fw.files.filter(f => /systemui[^/]*\.apk$/i.test(f.path) && !/overlay/i.test(f.path) && f.size > 200 * KB).sort((a, b) => b.size - a.size);
+    fw.ms = performance.now() - t0;
+    return fw;
+  }
+
+  const openFile = f => f.src ? Promise.resolve(f.src) : f.vol.fs.open(f);
+  /* An image as opscrypto would save it: the loader programs come out decrypted. */
+  async function openImage(fw, im) {
+    if (!im.encrypted) return im.src;
+    const b = await readAll(im.src);
+    return memory(BOXES[fw.box] ? decrypt(b, BOXES[fw.box]) : b);
+  }
+
+  /* ---------- ZIP ---------- */
+
+  async function openZip(src) {
+    const n = Math.min(src.size, 65557), at = src.size - n, b = await src.read(at, n), d = view(b);
+    let e = b.length - 22;
+    while (e >= 0 && !(d.getUint32(e, true) === 0x06054B50 && e + 22 + d.getUint16(e + 20, true) <= b.length)) e--;
+    if (e < 0) fail("format", "Not a complete ZIP.");
+    let size = d.getUint32(e + 12, true), from = d.getUint32(e + 16, true);
+    if (d.getUint16(e + 4, true) !== 0 && d.getUint16(e + 4, true) !== 0xFFFF) fail("format", "One piece of a split ZIP.");
+    if ((from === 0xFFFFFFFF || size === 0xFFFFFFFF) && e >= 20 && d.getUint32(e - 20, true) === 0x07064B50) {
+      const z = view(await src.read(u64(d, e - 12), 56)); size = u64(z, 40); from = u64(z, 48);
+    }
+    if (from + size > src.size) fail("format", "Not a complete ZIP.");
+    const c = await src.read(from, size), v = view(c), out = [], count = d.getUint16(e + 10, true);
+    let seen = 0;
+    for (let o = 0; o + 46 <= c.length && v.getUint32(o, true) === 0x02014B50; seen++) {
+      const nl = v.getUint16(o + 28, true), xl = v.getUint16(o + 30, true), it = { name: utf8.decode(c.subarray(o + 46, o + 46 + nl)), method: v.getUint16(o + 10, true), crc: v.getUint32(o + 16, true), csize: v.getUint32(o + 20, true), size: v.getUint32(o + 24, true), at: v.getUint32(o + 42, true) };
+      for (let x = o + 46 + nl, end = x + xl; x + 4 <= end; x += 4 + v.getUint16(x + 2, true)) if (v.getUint16(x, true) === 1) {
+        let p = x + 4;
+        for (const k of ["size", "csize", "at"]) if (it[k] === 0xFFFFFFFF) { it[k] = u64(v, p); p += 8; }
+      }
+      if (!it.name.endsWith("/")) out.push(it);
+      o += 46 + nl + xl + v.getUint16(o + 32, true);
+    }
+    out.short = count === 0xFFFF ? 0 : Math.max(0, count - seen);      // entries that a damaged directory hides
+    out.data = async it => { const h = view(await src.read(it.at, 30)); if (h.getUint32(0, true) !== 0x04034B50) fail("damaged", `${it.name} is damaged in this copy of the firmware.`); return part(src, it.at + 30 + h.getUint16(26, true) + h.getUint16(28, true), it.csize); };
+    return out;
+  }
+
+  const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? n >>> 1 ^ 0xEDB88320 : n >>> 1; return n; });
+  function crc32(b, c = 0) { c = ~c; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ c >>> 8; return ~c >>> 0; }
+
+  const pipe = async (b, stream) => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(stream)).arrayBuffer());
+  const inflate = b => pipe(b, new DecompressionStream("deflate-raw"));
+  async function deflate(b) { try { return await pipe(b, new CompressionStream("deflate-raw")); } catch { return null; } }
+
+  /* items: {name, method, crc, csize, size, parts: [BlobPart]}. Goes past 4 GB with ZIP64 records only where needed. */
+  function makeZip(items) {
+    const out = [], dir = [];
+    let at = 0;
+    const rec = (n, f) => { const b = new Uint8Array(n), d = view(b); let o = 0; f((v, w = 4) => { if (w === 8) { d.setUint32(o, v % 4294967296, true); d.setUint32(o + 4, Math.floor(v / 4294967296), true); } else d[w === 2 ? "setUint16" : "setUint32"](o, v, true); o += w; }); return b; };
+    const cap = n => Math.min(n, 0xFFFFFFFF);
+    for (const it of items) {
+      const name = enc(it.name), big = Math.max(it.size, it.csize) >= 0xFFFFFFFF, far = at >= 0xFFFFFFFF, ver = big || far ? 45 : 20;
+      const common = p => { p(ver, 2); p(0x800, 2); p(it.method, 2); p(0, 2); p(0x5A21, 2); p(it.crc); p(big ? 0xFFFFFFFF : it.csize); p(big ? 0xFFFFFFFF : it.size); p(name.length, 2); };
+      out.push(rec(30, p => { p(0x04034B50); common(p); p(big ? 20 : 0, 2); }), name);
+      if (big) out.push(rec(20, p => { p(1, 2); p(16, 2); p(it.size, 8); p(it.csize, 8); }));
+      out.push(...it.parts);
+      const x = (big ? 16 : 0) + (far ? 8 : 0);
+      dir.push(rec(46, p => { p(0x02014B50); p(ver, 2); common(p); p(x ? x + 4 : 0, 2); p(0, 2); p(0, 2); p(0, 2); p(0); p(cap(at)); }), name);
+      if (x) dir.push(rec(x + 4, p => { p(1, 2); p(x, 2); if (big) { p(it.size, 8); p(it.csize, 8); } if (far) p(at, 8); }));
+      at += 30 + name.length + (big ? 20 : 0) + it.csize;
+    }
+    const size = dir.reduce((n, b) => n + b.length, 0), n = items.length, wide = at >= 0xFFFFFFFF || n >= 0xFFFF;
+    if (wide) dir.push(rec(56, p => { p(0x06064B50); p(44, 8); p(45, 2); p(45, 2); p(0); p(0); p(n, 8); p(n, 8); p(size, 8); p(at, 8); }), rec(20, p => { p(0x07064B50); p(0); p(at + size, 8); p(1); }));
+    dir.push(rec(22, p => { p(0x06054B50); p(0, 2); p(0, 2); p(Math.min(n, 0xFFFF), 2); p(Math.min(n, 0xFFFF), 2); p(cap(size)); p(cap(at)); p(0, 2); }));
+    return new Blob([...out, ...dir], { type: "application/zip" });
+  }
+
+  async function packed(name, bytes) {
+    const z = bytes.length > 64 ? await deflate(bytes) : null, use = z && z.length < bytes.length;
+    return { name, method: use ? 8 : 0, crc: crc32(bytes), size: bytes.length, csize: use ? z.length : bytes.length, parts: [use ? z : bytes] };
+  }
+
+  /* A source as Blob parts. Mapped sources become slices of the picked file, so even a 3 GB partition needs no memory. */
+  function lazyParts(src) {
+    const out = [], file = src.root.file, blocks = new Map();
+    for (const g of src.map(0, src.size)) {
+      if (g.at !== undefined) { out.push(file.slice(g.at, g.at + g.len)); continue; }
+      if (g.lost) fail("lost", "Part of this image isn't in the file, which is probably an incomplete copy.");
+      if (g.len > 16384 * MB) fail("format", "Its size is damaged, so it can't be saved.");
+      const fill = g.fill ?? 0, phase = g.phase ?? 0, key = fill * 4 + phase;
+      if (g.len < MB) { out.push(pattern(fill, phase, g.len)); continue; }
+      if (!blocks.has(key)) blocks.set(key, new Blob([pattern(fill, phase, MB)]));
+      for (let n = g.len; n > 0; n -= MB) out.push(n >= MB ? blocks.get(key) : pattern(fill, phase, n));
+    }
+    return out;
+  }
+  const KEEP = 48 * MB;                     // up to this size the bytes are copied, so a save can't fail half way
+  async function gather(src, step = () => {}, signal, total = src.size) {      // total: of the whole save this is part of
+    const lazy = src.map && total > KEEP, parts = lazy ? lazyParts(src) : [];
+    let crc = 0;
+    for (let o = 0; o < src.size; o += CHUNK) {
+      const b = await src.read(o, Math.min(CHUNK, src.size - o), src.size > PAGE);
+      crc = crc32(b, crc); if (!lazy) parts.push(b);
+      step(Math.min(1, (o + b.length) / src.size)); await breathe(signal);
+    }
+    return { parts, crc };
+  }
+  async function toBlob(src, step, signal) {
+    const lazy = src.map && src.size > KEEP;
+    if (lazy) await src.root.raw(0, 1);                         // a file that was moved or deleted shows here
+    return new Blob(lazy ? lazyParts(src) : (await gather(src, step, signal)).parts);
+  }
+  async function zipSources(list, step = () => {}, signal) {      // list: [{name, src}], or {name, error} for a file that can't be opened
+    const total = list.reduce((n, l) => n + (l.src?.size ?? 0), 0) || 1, items = [], bad = [];
+    let done = 0;
+    for (const { name, src, error } of list) {
+      try { if (error) throw error; const { parts, crc } = await gather(src, f => step((done + f * src.size) / total), signal, total); items.push({ name, method: 0, crc, size: src.size, csize: src.size, parts }); }
+      catch (e) { if (list.length === 1 || e.code === "read" || e.code === "cancelled") throw e; bad.push(`${name}: ${e.message}`); }
+      done += src?.size ?? 0;
+    }
+    if (bad.length && bad.length === list.length) fail("lost", "None of these files could be read.");
+    if (bad.length) items.push(await packed("NOT SAVED.txt", enc(bad.join("\n"))));
+    return Object.assign(makeZip(items), { bad: bad.length });
+  }
+
+  /* ---------- the design kit ---------- */
+
+  const CYBER = /cyber|2077|cdpr|arasaka|samurai|[/_](cb|cy)_/i, IMAGE = /\.(png|webp|jpe?g|gif)$/i, FONT = /\.(ttf|otf|ttc)$/i;
+  const SHADE = /[/_](qs|quick|notif\w*|brightness|status_?bar|shade|panel|tile)[_.\d][^/]*$/i;                          // pictures of the dropdown itself
+  const FACE = /\/fonts\/(?!noto|droid|roboto|cutive|coming|dancing|carrois|sourcesans)[^/]+\.(ttf|otf|ttc)$/i;      // the maker's fonts, not the ones every Android has
+  const FRAME = /^(resources\.arsc|AndroidManifest\.xml)$|^res\/(layout[^/]*\/notification_|(drawable|anim)[^/]*\/(ic_qs_|ic_wifi_signal|ic_signal_|ic_battery|ic_bluetooth_tr|ic_(expand|collapse)_|notification_)).*\.xml$/;
+  const LOW = /\/(drawable|mipmap)[^/]*-(ldpi|mdpi|hdpi|tvdpi|xhdpi)(-[^/]*)?\//;
+
+  /* Which files of an app matter for its look, most useful first: below 1 tables and layouts, then small assets, fonts
+     and pictures of the dropdown or the theme, then (from 2) other pictures. */
+  function choose(zip) {
+    const pick = [], runs = new Map(), sharp = new Set(), large = [];
+    for (const e of zip) {
+      if (/^(classes\d*\.dex$|META-INF\/|lib\/|kotlin\/|okhttp3\/)|\.(so|ogg|mp3|mp4|webm|proto|kotlin_\w+)$/.test(e.name)) continue;
+      if (e.name === "resources.arsc" || e.name === "AndroidManifest.xml") pick.push({ e, rank: 0 });
+      else if (/^res\/.*\.xml$/.test(e.name)) pick.push({ e, rank: /^res\/layout/.test(e.name) ? 0.1 : 0.2 });
+      else if (IMAGE.test(e.name)) {
+        const key = e.name.replace(/\d+(?=\D*$)/, "#"), run = runs.get(key) ?? runs.set(key, []).get(key);
+        run.push(e);
+        if (/-(xxhdpi|xxxhdpi)[-/]/.test(e.name)) sharp.add(e.name.split("/").pop());
+      } else if (/^(res|assets)\//.test(e.name)) {
+        const font = FONT.test(e.name), small = e.csize < 300 * KB;
+        if (font || small || /\.json$/i.test(e.name) && e.csize < 3 * MB) pick.push({ e, rank: font ? 1 : small ? 1.1 : 2 }); else large.push(e.name);
+      }
+    }
+    let skipped = 0;
+    for (const run of runs.values()) {
+      const bytes = run.reduce((n, e) => n + e.csize, 0), long = run.length >= 12 && bytes > 400 * KB;
+      run.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+      const keep = long ? [run[0], run[run.length >> 1], run.at(-1)] : run;          // animations: first, middle and last frame
+      skipped += run.length - keep.length;
+      for (const e of keep) { if (LOW.test(e.name) && sharp.has(e.name.split("/").pop())) { skipped++; continue; } pick.push({ e, rank: CYBER.test(e.name) || SHADE.test(e.name) ? 1.5 : 2 }); }
+    }
+    pick.sort((a, b) => a.rank - b.rank || (a.rank < 1.5 ? 0 : a.e.csize - b.e.csize));
+    return { pick, skipped, large };
+  }
+
+  /* Keeps the original compression and squeezes what was stored. Checks all but the smallest entries against their checksum. */
+  async function copyEntry(zip, e, name) {
+    const b = await readAll(await zip.data(e)), plain = e.method === 0 ? b : e.csize > 4 * KB ? await inflate(b).catch(() => null) : undefined;
+    if (plain === null || plain && crc32(plain) !== e.crc) fail("damaged", `${e.name} is damaged in this copy of the firmware.`);
+    if (e.method === 0 && !IMAGE.test(e.name)) return packed(name, b);
+    return { name, method: e.method, crc: e.crc, size: e.size, csize: e.csize, parts: [b.slice()] };
+  }
+
+  const mentions = (bytes, text) => utf8.decode(bytes).includes(text) || utf16.decode(bytes.subarray(0, bytes.length & ~1)).includes(text) || utf16.decode(bytes.subarray(1, bytes.length - (bytes.length - 1) % 2)).includes(text);
+
+  /* Splits items into ZIPs that stay under the limit; every one opens on its own. Each item goes into the first ZIP with
+     room for it, and one that is too large for any ZIP is cut into .part1, .part2 and so on. */
+  async function split(items, limit, name) {
+    const bins = [[]], used = [22], cost = it => it.csize + 2 * enc(it.name).length + 76, room = limit - 4000, all = [];
+    for (const it of items) {
+      if (it.csize <= room) { all.push(it); continue; }
+      const b = it.method ? await inflate(it.parts[0]) : it.parts[0];
+      for (let o = 0, i = 1; o < b.length; o += room) all.push(await packed(`${it.name}.part${i++}`, b.subarray(o, o + room)));
+    }
+    for (const it of all) {
+      const c = cost(it);
+      let i = used.findIndex(u => u === 22 || u + c <= limit);
+      if (i < 0) { i = bins.push([]) - 1; used.push(22); }
+      bins[i].push(it); used[i] += c;
+    }
+    return bins.map((b, i) => ({ name: bins.length > 1 ? `${name}-${i + 1}-of-${bins.length}.zip` : `${name}.zip`, blob: makeZip(b), count: b.length }));
+  }
+
+  const LIMIT = 9e6;
+  async function designKit(fw, step = () => {}, signal, limit = LIMIT) {
+    const app = fw.apps[0], items = [], lines = [], used = new Set(), broken = [];      // items: {rank, it}
+    if (!app) fail("nothing", "No SystemUI app in this file.");
+    const where = f => f.vol ? f.vol.name + f.path : f.path.slice(1);
+    const folder = f => { const base = f.path.split("/").pop().replace(/\.apk$/i, ""); let n = base; for (let i = 2; used.has(n); i++) n = `${base}~${i}`; used.add(n); return n; };
+    const gone = e => { if (e.code === "cancelled" || e.code === "read") throw e; return e.message; };
+    const hurt = "The app is damaged in this copy of the firmware. Copy or download the file again.";
+    const zip = await openZip(await openFile(app)).catch(e => { gone(e); fail("damaged", e.code === "lost" ? e.message : hurt); }), { pick, skipped, large } = choose(zip), top = folder(app);
+    lines.push(`${top}/ is ${where(app)}: ${zip.length} files, ${pick.length} kept, ${skipped} animation frames or low-resolution copies left out${large.length ? `, too large for the kit: ${large.join(", ")}` : ""}`);
+    for (const [i, { e, rank }] of pick.entries()) {
+      try { items.push({ rank, it: await copyEntry(zip, e, `${top}/${e.name}`) }); } catch (x) { gone(x); broken.push(e.name); }
+      step(i / pick.length * .8); await breathe(signal);
+    }
+    if (pick.length && broken.length === pick.length) fail("damaged", hurt);
+    const bad = broken.length + zip.short;
+    if (bad) lines.push(`MISSING: ${bad} files of it are damaged or cut off in this copy of the firmware: ${broken.slice(0, 20).join(", ")}`);
+
+    /* Anything else in the firmware that restyles the dropdown: overlay apps aimed at it, and files named after the theme. */
+    const files = fw.files ?? [], once = new Set(), first = f => { const k = f.path + ":" + f.size; return !once.has(k) && once.add(k); };
+    const overlays = files.filter(f => /\.apk$/i.test(f.path) && !f.link && (/overlay/i.test(f.path) || CYBER.test(f.path)) && first(f));
+    for (const [i, f] of overlays.entries()) {
+      step(.8 + i / overlays.length * .15); await breathe(signal);
+      try {
+        const z = await openZip(await openFile(f)), m = z.find(e => e.name === "AndroidManifest.xml"), raw = m && await readAll(await z.data(m));
+        const manifest = m && (m.method ? await inflate(raw) : raw);
+        const dir = folder(f);
+        if (!manifest || !mentions(manifest, "com.android.systemui")) {      // others can still change colours and sizes that the dropdown takes from the system
+          lines.push(`${dir}/ is ${where(f)}: not aimed at SystemUI, table only`);
+          for (const e of z) if (/^(resources\.arsc|AndroidManifest\.xml)$/.test(e.name) && e.csize < 300 * KB) items.push({ rank: .9, it: await copyEntry(z, e, `${dir}/${e.name}`) });
+          continue;
+        }
+        const c = choose(z);
+        lines.push(`${dir}/ is ${where(f)}: ${z.length} files, ${c.pick.length} kept, ${c.skipped + c.large.length} left out`);
+        for (const { e, rank } of c.pick) items.push({ rank, it: await copyEntry(z, e, `${dir}/${e.name}`) });
+      } catch (e) { lines.push(`${where(f)}: ${gone(e)}`); }
+    }
+    /* Theme files, the list of system fonts and the maker's own fonts. */
+    const list = f => /\/etc\/[^/]*fonts[^/]*\.xml$/i.test(f.path), face = f => FACE.test(f.path) && f.size < 3e6;
+    for (const f of files.filter(f => !f.link && f.size && (f.size < 300 * KB && CYBER.test(f.path) || list(f) || face(f)) && !/\.apk$/i.test(f.path) && first(f)))
+      try { items.push({ rank: list(f) ? .9 : face(f) ? 2.5 : 1.5, it: await packed(`files/${where(f)}`, await readAll(await openFile(f))) }); } catch (e) { lines.push(`${where(f)}: ${gone(e)}`); }
+    for (const f of files.filter(f => /\/framework\/([^/]+\/)?(framework-res|oneplus[^/]*|op[^/]*res[^/]*)\.apk$/i.test(f.path) && first(f))) {
+      try {
+        const z = await openZip(await openFile(f)), dir = folder(f);
+        for (const e of z) if (FRAME.test(e.name)) items.push({ rank: e.name.startsWith("res/") ? .5 : 3, it: await copyEntry(z, e, `${dir}/${e.name}`) });
+        lines.push(`${dir}/ is ${where(f)}: resource table, status icons and notification layouts`);
+      } catch (e) { lines.push(`${where(f)}: ${gone(e)}`); }
+    }
+    const about = [await packed("report.txt", enc(report(fw) + "\n\nDesign kit\n" + lines.join("\n") + "\n"))];
+    if (files.length) about.push(await packed("inventory.txt", enc(files.map(f => `${f.vol.name}${f.path}\t${f.link !== undefined ? "-> " + f.link : f.size}`).join("\n"))));
+    step(1);
+    items.sort((a, b) => a.rank - b.rank || (a.rank < 1.5 ? 0 : a.it.csize - b.it.csize));
+    const parts = await split([...about, ...items.map(i => i.it)], limit, fw.kind === "apk" ? fw.file.replace(/\.\w+$/, "") + "-design" : "dropdown-design");
+    return Object.assign(parts, { bad, fonts: items.some(i => FONT.test(i.it.name)) });
+  }
+
+  /* The untouched app, cut into ZIPs small enough to attach anywhere. */
+  async function appInParts(app, step, signal, limit = LIMIT) {
+    const src = await openFile(app), zip = await openZip(src), name = app.path.split("/").pop().replace(/\.apk$/i, ""), items = [];
+    if (zip.short) fail("damaged", "The app is damaged in this copy of the firmware. Copy or download the file again.");
+    for (const [i, e] of zip.entries()) { items.push(await copyEntry(zip, e, `${name}/${e.name}`)); step?.(i / zip.length); await breathe(signal); }
+    return split(items.sort((a, b) => b.csize - a.csize), limit, name + "-parts");
+  }
+
+  function size(n) { return n < 1000 ? `${n} bytes` : n < 999500 ? `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0)} KB` : n < 999.5e6 ? `${(n / 1e6).toFixed(n < 1e8 ? 1 : 0)} MB` : `${(n / 1e9).toFixed(2)} GB`; }
+
+  function report(fw) {
+    const l = ["OPS extractor report", `file: ${fw.file}, ${fw.size} bytes, read as ${fw.kind}`];
+    if (fw.kind === "ops") l.push(`firmware: ${fw.version || "?"}, project ${fw.project || "?"}, index key ${fw.box ?? "unknown"}`);
+    for (const n of fw.notes) l.push("note: " + n);
+    if (fw.images.length) l.push("", "Images");
+    for (const i of fw.images) l.push(`${i.name}  ${i.size}  ${i.type ?? "?"}${i.sparse ? " (sparse)" : ""}${i.labels.length ? "  " + i.labels.join(",") : ""}${i.pieceOf ? "  piece of " + i.pieceOf : ""}${i.missing ? "  INCOMPLETE" : ""}${i.error ? "  ERROR " + i.error : ""}`);
+    if (fw.volumes.length) l.push("", "Partitions");
+    for (const v of fw.volumes) l.push(`${v.name}  ${v.size}  ${v.type}  ${v.files.length} files  in ${v.image}${v.error ? "  ERROR " + v.error : ""}${v.problems.length ? `  ${v.problems.length} unreadable: ${v.problems.slice(0, 3).join("; ")}` : ""}`);
+    if (fw.apps?.length) l.push("", "SystemUI", ...fw.apps.map(a => `${a.vol ? a.vol.name : ""}${a.path}  ${a.size}`));
+    const c = (fw.files ?? []).filter(f => CYBER.test(f.path));
+    if (c.length) l.push("", "Named after the theme", ...c.slice(0, 80).map(f => `${f.vol.name}${f.path}  ${f.size}`), ...c.length > 80 ? [`and ${c.length - 80} more`] : []);
+    return l.join("\n");
+  }
+
+  return { open, openFile, openImage, openZip, readAll, toBlob, zipSources, designKit, appInParts, report, size, OpsError, CYBER, _: { decrypt, BOXES, SBOX, lz4, crc32, inflate, detect, openSparse, openExt4, openErofs, openSuper, FileSource, memory, part } };
+})();
+</script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+  const num = n => n.toLocaleString("en"), many = (n, one, more = one + "s") => `${num(n)} ${n === 1 ? one : more}`, base = p => p.split("/").pop();
+  const inClaude = !!window.claude?.use, downloads = inClaude ? Promise.resolve(window.claude.use("downloads")).catch(() => null) : null;
+  const glide = n => n.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
+  document.head.append(el("link", { rel: "stylesheet", href: $("fonts").href }));      // added here, so that a font server that doesn't answer can't hold up the page
+  let fw = null, job = null;
+
+  /* ---------- one job at a time, with its progress at the foot of the screen ---------- */
+
+  let shown = 0, best = 0, label = "", quiet;
+  function show(text, part) {
+    if (text !== label) { label = text; best = 0; shown = 0; }
+    best = Math.max(best, part ?? 1);
+    if (performance.now() - shown < 80 && best < 1) return;
+    shown = performance.now(); clearTimeout(quiet);
+    $("bar").hidden = false; $("bar").className = ""; $("track").hidden = false; $("stop").textContent = "Stop";
+    $("say").setAttribute("aria-live", "off"); $("say").textContent = part === null ? text : `${text} ${Math.round(best * 100)}%`; $("track").firstChild.style.width = best * 100 + "%";
+    document.body.classList.add("busy");
+  }
+  function hush() { $("bar").hidden = true; label = ""; document.body.classList.remove("busy"); }
+  function tell(text, bad) {
+    clearTimeout(quiet); label = "";
+    $("bar").hidden = false; $("bar").className = bad ? "bad" : ""; $("track").hidden = true; $("stop").textContent = "Close"; $("say").setAttribute("aria-live", "polite"); $("say").textContent = text;
+    document.body.classList.add("busy");
+    if (!bad) quiet = setTimeout(hush, 7000);
+  }
+  const WHY = {
+    declined: "Not saved.", rate_limited: "Too many saves in a row. Wait a moment, then try again.",
+    too_large: "The Claude app can't save files over 200 MB. Open this page in your phone's browser to save this one.",
+    host_unavailable: "The Claude app can't save files here. Open this page in your phone's browser instead.",
+    read: "The file can't be read any more. If it moved, or lives in cloud storage, copy it to the phone and choose it again.",
+  };
+  const why = e => WHY[e?.code] ?? (e instanceof Ops.OpsError ? e.message : /^(unavailable|not_granted|capability_|rejected_ext|extension_not)/.test(e?.code) ? "Saving isn't available in this view. Open this page in your phone's browser." : `Something went wrong: ${e?.message || e}`);
+  async function run(text, work) {
+    if (job) {                                                  // say so for a moment, then go back to the progress of the running job
+      const was = label;
+      tell("Still busy with the last step. Wait for it, or stop it first."); clearTimeout(quiet);
+      $("stop").textContent = "Stop"; label = was; shown = performance.now() + 2500;
+      return;
+    }
+    const c = job = new AbortController(), stopped = new Promise((_, no) => c.signal.addEventListener("abort", () => no({ code: "cancelled" })));
+    show(text, 0);
+    try { const r = await Promise.race([work((part, t) => { if (!c.signal.aborted) show(t ?? text, part); }, c.signal), stopped]); if (label) hush(); return r; }
+    catch (e) { if (e?.code === "cancelled") tell("Stopped."); else { if (!e?.code) console.error(e); tell(why(e), e?.code !== "declined"); } }
+    finally { if (job === c) job = null; }
+  }
+  $("stop").onclick = () => { if (job) job.abort(); else hush(); };
+
+  /* ---------- saving ---------- */
+
+  const PLAIN = /\.(png|jpe?g|webp|gif|mp4|webm|mp3|txt|json|csv|svg|html|ttf|otf|pdf|zip)$/i;      // what Claude saves as it is; the rest goes in a ZIP
+  async function hand(name, blob, signal, next = "") {          // next: a sentence to add when it is saved
+    if (!inClaude) {
+      if (self.origin === "null" && self !== top) throw { code: "unavailable" };
+      const a = el("a", { href: URL.createObjectURL(blob), download: name });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3e6);
+      return tell(`Your browser is downloading ${name}. Look in Downloads.${next}`);
+    }
+    const d = await downloads;
+    if (signal?.aborted) return;
+    if (!d) throw { code: "unavailable" };
+    show(`Confirm to save ${name}`, null);
+    await d.save({ filename: name, data: blob });
+    tell(`Saved ${name}.${next}`);
+  }
+  const saveSource = (name, open) => run(`Reading ${name}`, async (step, signal) => {
+    const src = await open();
+    if (inClaude && !PLAIN.test(name) || !src.size) await hand(name + ".zip", await Ops.zipSources([{ name, src }], step, signal), signal);
+    else await hand(name, await Ops.toBlob(src, step, signal), signal);
+  });
+  const saver = (text, act, look = "save cut", aria) => { const b = el("button", { className: look, textContent: text, onclick: act }); if (aria) b.setAttribute("aria-label", aria); return b; };
+  const saveBtn = (name, open) => saver("Save", () => saveSource(name, open), undefined, `Save ${name}`);
+
+  /* ---------- the layers ---------- */
+
+  const LAYERS = { ops: ".ops file|Encrypted index", super: "super|Holds the partitions", volumes: "system_ext|Holds the apps", app: "SystemUI|The dropdown" };
+  function layer(id, name, detail) { const [b, s] = $("l-" + id).firstElementChild.children; $("l-" + id).classList.toggle("open", !!detail); [b.textContent, s.textContent] = detail ? [name, detail] : LAYERS[id].split("|"); }
+
+  async function openFile(file) {
+    if (job) { job.abort(); job = null; await new Promise(r => setTimeout(r)); }
+    fw = null; $("out").hidden = true; $("problem").hidden = true; Object.keys(LAYERS).forEach(id => layer(id));
+    $("chosen").hidden = false; $("chosen").textContent = `${file.name}, ${Ops.size(file.size)}`; $("pick-text").textContent = "Choose another file";
+    const got = await run("Opening", async (step, signal) => {
+      try {
+        return await Ops.open(file, { signal, progress: (part, text) => step(part, text), layer: (id, d) => layer(id, ...{
+          ops: () => [file.name, many(d.count, "image")], super: () => [d.name, many(d.count, "partition")], volumes: () => [d.count === 1 ? "1 file system" : `${d.count} file systems`, many(d.files, "file")] }[id]()) });
+      } catch (e) {
+        if (e.code === "cancelled") throw e;
+        if (!e.code) console.error(e);
+        $("problem").textContent = why(e); $("problem").hidden = false;
+      }
+    });
+    if (!got) return;
+    fw = got; render(); await prepareKit();
+  }
+  $("l-app").onclick = () => { if (fw) glide($("dropdown")); };
+  $("pick").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) openFile(f); };
+  addEventListener("dragover", e => e.preventDefault());
+  addEventListener("drop", e => { e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f) openFile(f); });
+
+  /* ---------- results ---------- */
+
+  function render() {
+    const app = fw.apps[0], files = fw.files ?? [], torn = fw.cut || fw.images.some(i => i.missing);
+    if (torn) {
+      $("problem").textContent = (fw.gone ? `This copy of the firmware is incomplete: ${Ops.size(fw.gone)} is missing before its end. If` : "This copy of the firmware is incomplete or damaged, so files may be missing below. If") + " the file was split, choose the original. Otherwise copy or download it again.";
+      $("problem").hidden = false;
+    }
+    if (fw.version) $("chosen").textContent = `${fw.version}, project ${fw.project}, ${Ops.size(fw.size)}`;
+    if (app) layer("app", base(app.path), Ops.size(app.size));
+    if (!fw.images.some(i => i.type === "super")) $("l-super").querySelector("span").textContent = "Not in this file";
+    $("app-title").textContent = app ? "Dropdown app" : "No dropdown app found";
+    $("app-name").textContent = app ? base(app.path) : ""; $("app-name").hidden = !app;
+    $("app-path").textContent = app ? app.vol ? `${Ops.size(app.size)}, from ${app.vol.name}${app.path.replace(/\/[^/]*$/, "")}` : Ops.size(app.size) : files.length ? torn ? "SystemUI may be in the part that is missing from this copy. The rest can still be browsed below." : "SystemUI wasn't found in the parts that could be read. Copy the report below and paste it into the chat." : "None of the partitions could be opened." + (torn ? "" : " Copy the report below and paste it into the chat.");
+    $("kit").replaceChildren(); $("whole").hidden = !app; $("whole").replaceChildren();
+    if (app) $("whole").append(el("p", { textContent: "The app itself, unchanged. The pieces are ordinary ZIPs under 9 MB that each open on their own." }),
+      el("div", { className: "acts" }, saver(`Save whole app, ${Ops.size(app.size)}`, () => saveSource(base(app.path), () => Ops.openFile(app)), "btn cut dim"), saver("Make 9 MB pieces", pieces, "btn cut dim")), el("div", { id: "pieces" }));
+    $("files").hidden = !fw.images.length;
+    $("files-sum").textContent = files.length ? `${many(files.length, "file")} in ${many(fw.volumes.filter(v => v.files.length).length, "partition")}.` : `No file system could be opened${torn ? "" : ", but the images can still be saved"}.`;
+    $("image-list").replaceChildren(...imageRows()); $("images").open = !files.length;
+    $("report").textContent = Ops.report(fw);
+    $("q").value = ""; $("out").hidden = false; spot = null; search();
+  }
+
+  async function prepareKit() {
+    const app = fw.apps[0], mine = fw;
+    if (!app) return;
+    const parts = await run("Preparing the design kit", (step, signal) => Ops.designKit(mine, step, signal));
+    if (mine !== fw) return;
+    if (!parts) { $("kit").replaceChildren(el("div", { className: "acts" }, saver("Prepare design kit", prepareKit, "btn cut main"))); return; }
+    const several = parts.length > 1;
+    $("kit").replaceChildren(
+      el("div", { className: "acts" }, ...parts.map((p, i) => saver(`Save design kit${several ? ` ${i + 1} of ${parts.length}` : ""}, ${Ops.size(p.blob.size)}`, () => run("Saving", (_, signal) => hand(p.name, p.blob, signal, i + 1 < parts.length ? "" : " Now attach it in the chat.")), "btn cut " + (i ? "alt" : "main")))),
+      el("p", { textContent: `Layouts, colours${parts.fonts ? ", icons and fonts" : " and icons"} of the dropdown. ` + (several ? "Save every part, then attach them all in the chat, starting with the first." : "Save it, then attach it in the chat.") }));
+    if (parts.bad) {
+      $("kit").append(el("p", { textContent: `${many(parts.bad, "file")} of the app can't be read in this copy of the firmware and ${parts.bad === 1 ? "is" : "are"} left out. Copy or download the firmware again for a whole kit.` }));
+      $("whole").querySelector("p").textContent = "This copy of the firmware is damaged, so the app saved here is damaged too.";
+    }
+    if ($("problem").hidden && $("kit").getBoundingClientRect().top > innerHeight - 120) glide($("dropdown"));
+    tell("The design kit is ready to save.");
+  }
+  async function pieces() {
+    const parts = await run("Cutting the app into pieces", (step, signal) => Ops.appInParts(fw.apps[0], step, signal));
+    if (parts) $("pieces").replaceChildren(el("div", { className: "acts" }, ...parts.map((p, i) => saver(`Piece ${i + 1} of ${parts.length}, ${Ops.size(p.blob.size)}`, () => run("Saving", (_, signal) => hand(p.name, p.blob, signal)), "btn cut alt"))));
+  }
+
+  const TYPES = { super: "partition container", ext4: "ext4 file system", erofs: "EROFS file system", f2fs: "F2FS file system", boot: "boot image", vbmeta: "verification data", loader: "flash loader, decrypted when saved", elf: "firmware program", fat: "FAT file system" };
+  function imageRows() {
+    const row = (name, size, notes, open) => el("li", {}, el("div", {}, el("b", { textContent: name }), el("small", { textContent: [Ops.size(size), ...notes].filter(Boolean).join(", ") })), saveBtn(open.as ?? name, open));
+    const mine = fw, stored = fw.images.map(i => row(i.name, i.size, [TYPES[i.type], i.sparse && "sparse", i.pieceOf && `piece of ${i.pieceOf}`, i.missing && "incomplete", i.error], () => Ops.openImage(mine, i)));
+    const inner = fw.volumes.filter(v => v.logical).map(v => row(v.name, v.size, [TYPES[v.type], `inside ${v.image}`, v.error], Object.assign(() => Promise.resolve(v.src), { as: v.name + ".img" })));
+    return [...inner, ...stored];
+  }
+
+  /* ---------- browsing and searching ---------- */
+
+  if (inClaude) $("images").querySelector("p").append(" The Claude app on Android saves files up to 200 MB. For larger ones, open this page in your phone's browser.");
+  const STEP = 150, trees = new WeakMap();
+  let rows = [], drawn = 0, spot = null, asked = false;
+  /* Each folder and each search is a step in the browser's history, so the phone's Back button goes one step up instead of leaving the page. */
+  const went = (vol, path) => { try { history.pushState({ vol: fw.volumes.indexOf(vol), path }, ""); } catch {} };
+  addEventListener("popstate", e => {
+    if (!fw?.files) return;
+    const v = fw.volumes[e.state?.vol], ok = v?.files.length && tree(v).has(e.state.path);
+    spot = { vol: ok ? v : undefined, path: ok ? e.state.path : "" }; $("q").value = ""; search();
+  });
+  function tree(vol) {
+    let t = trees.get(vol);
+    if (t) return t;
+    const dir = p => t.get(p) ?? (() => { const d = { dirs: new Set(), files: [], count: 0, real: 0, size: 0 }; t.set(p, d); if (p) dir(p.slice(0, p.lastIndexOf("/"))).dirs.add(p); return d; })();
+    t = new Map();
+    for (const f of vol.files) { let p = f.path.slice(0, f.path.lastIndexOf("/")); dir(p).files.push(f); for (;; p = p.slice(0, p.lastIndexOf("/"))) { const d = dir(p); d.count++; if (f.link === undefined) { d.real++; d.size += f.size; } if (!p) break; } }
+    trees.set(vol, t);
+    return t;
+  }
+  const fileRow = (f, full) => el("li", {}, el("div", {}, el("b", { textContent: base(f.path) }), el("small", { textContent: f.link !== undefined ? `link to ${f.link}` : Ops.size(f.size) + (full ? `, ${f.vol.name}${f.path.slice(0, f.path.lastIndexOf("/"))}` : "") })), ...f.link === undefined ? [saveBtn(base(f.path), () => Ops.openFile(f))] : []);
+  const goRow = (name, detail, act) => el("li", {}, el("button", { className: "go", onclick: act }, el("span", {}, el("b", { textContent: name }), el("small", { textContent: detail }))));
+  const counts = d => [d.real && many(d.real, "file"), d.count > d.real && many(d.count - d.real, "link")].filter(Boolean).join(" and ");
+  function draw(all) { rows = all; drawn = 0; $("list").replaceChildren(); more(); if ($("where").getBoundingClientRect().top < 0) $("where").scrollIntoView(); }
+  function more() {
+    $("list").append(...rows.slice(drawn, drawn + STEP).map(r => r())); drawn = Math.min(rows.length, drawn + STEP);
+    $("more").hidden = drawn >= rows.length; $("more").textContent = `Show more (${num(rows.length - drawn)} left)`;
+  }
+  $("more").onclick = more;
+  function browse(vol, path = "") {
+    if (spot && (spot.vol !== vol || spot.path !== path)) went(vol, path);
+    spot = { vol, path };
+    const crumb = (text, act) => el("button", { textContent: text, onclick: act });
+    if (!vol) {
+      $("where").replaceChildren();
+      const twin = v => fw.volumes.some(o => o !== v && o.name === v.name) ? `, in ${v.image}` : "";
+      return draw(fw.volumes.filter(v => v.files.length || v.error || v.problems.length).map(v => () => v.files.length ? goRow(v.name, `${many(v.files.length, "file")}, ${Ops.size(v.size)}${twin(v)}`, () => browse(v)) : el("li", {}, el("div", {}, el("b", { textContent: v.name }), el("small", { textContent: v.error ?? v.problems[0] })))));
+    }
+    const t = tree(vol), d = t.get(path), names = path.split("/").slice(1);
+    $("where").replaceChildren(crumb("Partitions", () => browse()), "/", crumb(vol.name, () => browse(vol)), ...names.flatMap((n, i) => ["/", crumb(n, () => browse(vol, "/" + names.slice(0, i + 1).join("/")))]));
+    if (path && d.real) $("where").append(saver(`Save folder as ZIP, ${Ops.size(d.size)}`, () => saveFolder(vol, path), "more"));
+    draw([...[...d.dirs].sort().map(p => () => goRow(base(p), `${counts(t.get(p))}, ${Ops.size(t.get(p).size)}`, () => browse(vol, p))), ...d.files.map(f => () => fileRow(f))]);
+  }
+  const saveFolder = (vol, path) => run(`Packing ${base(path)}`, async (step, signal) => {
+    const list = [], skip = path.lastIndexOf("/") + 1;
+    for (const f of vol.files) if (f.link === undefined && f.path.startsWith(path + "/")) list.push({ name: f.path.slice(skip), ...await Ops.openFile(f).then(src => ({ src }), error => ({ error })) });
+    const zip = await Ops.zipSources(list, step, signal);
+    await hand(base(path) + ".zip", zip, signal, zip.bad ? ` ${many(zip.bad, "file")} could not be read; NOT SAVED.txt in the ZIP lists them.` : "");
+  });
+
+  const PRESETS = { "SystemUI": "systemui", "Theme files": "cyber", "Overlays": "overlay .apk", "Fonts": "/fonts/", "Sounds": ".ogg", "Wallpapers": "wallpaper" };
+  $("presets").append(...Object.entries(PRESETS).map(([name, q]) => el("button", { textContent: name, onclick: () => { $("q").value = $("q").value === q ? "" : q; search(); } })));
+  function search() {
+    const text = $("q").value.trim().toLowerCase(), words = text.split(/\s+/);
+    if (text && !asked) went(spot?.vol, spot?.path);
+    asked = !!text;
+    [...$("presets").children].forEach(b => b.setAttribute("aria-pressed", PRESETS[b.textContent] === text));
+    if (!text) return browse(spot?.vol, spot?.path);
+    const hits = fw.files.filter(f => { const p = `${f.vol.name}${f.path}`.toLowerCase(); return words.every(w => p.includes(w)) || text === "cyber" && Ops.CYBER.test(p); });
+    $("where").replaceChildren(el("span", { textContent: hits.length ? many(hits.length, "match", "matches") : "Nothing matches. This searches the names of files in the firmware, not what is inside the apps. Try systemui or overlay.", className: "none" }));
+    draw(hits.map(f => () => fileRow(f, true)));
+  }
+  $("q").oninput = search;
+  $("q").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };      // closes the phone's keyboard, which covers the results
+  addEventListener("claude:export", e => fw?.files?.length && e.detail.setRows("#list", fw.files.map(f => ({ File: f.vol.name + f.path, Size: f.link !== undefined ? "link to " + f.link : f.size }))));
+
+  $("copy").onclick = async () => {
+    const text = Ops.report(fw) + `\n\nopened in ${(fw.ms / 1000).toFixed(1)} s, ${navigator.userAgent}`;
+    try { await navigator.clipboard.writeText(text); tell("Report copied. Paste it into the chat."); }
+    catch {
+      $("report").textContent = text; $("report").parentElement.open = true; getSelection().selectAllChildren($("report"));
+      if (document.execCommand("copy")) return tell("Report copied. Paste it into the chat.");
+      $("report").scrollIntoView({ block: "center" }); tell("Copying was blocked. The report is selected below, so you can copy it yourself.", true);
+    }
+  };
+}
+</script>
+</body>
+</html>
