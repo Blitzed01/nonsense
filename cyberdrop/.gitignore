@@ -1,0 +1,11 @@
+# Never commit what the build makes: it contains OnePlus's icons and fonts, the finished app and the signing key.
+build/
+*.apk
+*.idsig
+*.p12
+*.jks
+*.keystore
+*.zip
+app/res/font/
+app/res/drawable/k_*
+__pycache__/

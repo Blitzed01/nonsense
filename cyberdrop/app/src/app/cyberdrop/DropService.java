@@ -1,0 +1,876 @@
+package app.cyberdrop;
+
+import android.accessibilityservice.AccessibilityService;
+import android.app.ActivityOptions;
+import android.app.PendingIntent;
+import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.IntentSender;
+import android.content.res.Configuration;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.Region;
+import android.media.AudioManager;
+import android.media.session.MediaController;
+import android.media.session.MediaSession;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.Parcel;
+import android.os.SystemClock;
+import android.provider.AlarmClock;
+import android.provider.Settings;
+import android.util.Log;
+import android.view.ContextThemeWrapper;
+import android.view.DisplayCutout;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.WindowManager.LayoutParams;
+import android.view.WindowMetrics;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import android.widget.Toast;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The centre of the app: a clear strip over the status bar catches the swipe, a window above everything shows the panel, and
+ * what the panel asks for is done here. An accessibility service, because only such a service may lie above the status bar.
+ */
+public final class DropService extends AccessibilityService implements PanelView.Host, Watcher.Host, NoteService.Reader, Signals.Host {
+    /** The service while it runs. Main thread only. */
+    static DropService running;
+
+    private static final int KEEP = LayoutParams.FLAG_LAYOUT_IN_SCREEN | LayoutParams.FLAG_HARDWARE_ACCELERATED;
+    private static final int ASLEEP = LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCHABLE;
+    /** Gets keys and touches, but leaves the keyboard of the app below alone. */
+    private static final int AWAKE = LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private HandlerThread thread;
+    private Handler work;
+    private WindowManager windows;
+    private Watcher watcher;
+    private Signals signals;
+    private Light light;
+    private Map<String, Tile> tiles;
+    private volatile List<Tile> shown = List.of();
+
+    private PanelView panel;
+    private LayoutParams panelAt;
+    private Strip strip;
+    private LayoutParams stripAt;
+    private View holder;
+    private final Rect screen = new Rect();
+    private Configuration builtFor;
+    private StatusInfo status = new StatusInfo();
+    private List<Note> notes = List.of();
+    private float level = .5f;
+    private boolean automatic, up;
+    /** A picture of the panel has reached the screen since it was woken. Before that it takes no touch and replaces nothing. */
+    private boolean drawn, awake, covering;
+    private long levelMine, quiet;
+
+    // ---- start and end
+
+    @Override protected void onServiceConnected() {
+        if (up) end();
+        up = true;
+        running = this;
+        Trail.add("service: on, Android " + Build.VERSION.SDK_INT + ", " + Build.DISPLAY);
+        App.countEnds(this);
+        Setup.want(this, true);
+        thread = new HandlerThread("work");
+        thread.start();
+        work = new Handler(thread.getLooper());
+        windows = getSystemService(WindowManager.class);
+        signals = new Signals(this, main, this);
+        light = new Light(this, work);
+        tiles = Tiles.all(signals);
+        watcher = new Watcher(this, this);
+        build();
+        watcher.start();
+        IntentFilter f = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+        registerReceiver(away, f, Context.RECEIVER_EXPORTED);
+        work.post(signals::start);
+        refresh(0);
+        NoteService.reader = this;
+        if (NoteService.running != null) notes(NoteService.running.list());
+        Shell.wake();
+    }
+
+    @Override public boolean onUnbind(Intent i) {
+        end();
+        return super.onUnbind(i);
+    }
+
+    @Override public void onDestroy() {
+        end();
+        super.onDestroy();
+    }
+
+    private void end() {
+        if (!up) return;
+        up = false;
+        Trail.add("service: off");
+        if (running == this) running = null;
+        if (NoteService.reader == this) NoteService.reader = null;
+        watcher.stop();
+        signals.stop();
+        try {
+            unregisterReceiver(away);
+        } catch (IllegalArgumentException e) { /* never got that far */ }
+        main.removeCallbacksAndMessages(null);
+        tearDown();
+        thread.quitSafely();
+        // gone from the phone's list while this app goes on: the owner switched it off, so leave it off
+        Context app = getApplicationContext();
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (running == null && !Setup.listed(app)) Setup.want(app, false); }, 700);
+    }
+
+    /** The owner changed something in the app. */
+    void renew() {
+        if (!up) return;
+        shown = Tiles.chosen(this, tiles);
+        rebuild();
+        rearranged();
+    }
+
+    // ---- windows
+
+    private static LayoutParams at(int w, int h, int flags, String name) {
+        LayoutParams p = new LayoutParams(w, h, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, KEEP | flags, PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        p.layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        p.setFitInsetsTypes(0);
+        p.setCanPlayMoveAnimation(false);
+        p.windowAnimations = 0;
+        p.softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        // Whoever has the focus says what a swipe from the top edge means. Without this the phone takes the finger away from
+        // the strip after a few millimetres and gives it to its own status bar.
+        p.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+        p.setTitle(name);
+        return p;
+    }
+
+    private void build() {
+        WindowMetrics m = windows.getMaximumWindowMetrics();
+        builtFor = new Configuration(getResources().getConfiguration());
+        screen.set(m.getBounds());
+        U.fit(screen.width(), screen.height(), Prefs.size(this));
+        Context c = new ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        if (shown.isEmpty()) shown = Tiles.chosen(this, tiles);
+
+        strip = new Strip(c);
+        windows.addView(strip, stripAt = at(LayoutParams.MATCH_PARENT, Math.max(1, bar(m.getWindowInsets())), LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL, "Cyber Dropdown strip"));
+        panel = new PanelView(c, this);
+        panel.setDim(Prefs.dim(this) / 100f);
+        panel.setTiles(shown);
+        panel.setNotes(notes);
+        panel.setStatus(status);
+        panel.setBrightness(level);
+        insets(m.getWindowInsets());
+        panel.setVisibility(View.INVISIBLE);        // nothing is drawn, nothing is touched, but it is there in a moment
+        panelAt = at(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, ASLEEP, "Cyber Dropdown");
+        panelAt.preferredRefreshRate = 120;
+        windows.addView(panel, panelAt);            // added later, so it lies above the strip
+        Trail.add("screen: " + screen.width() + "x" + screen.height() + ", bar " + stripAt.height + ", hole " + hole(m.getWindowInsets()) + ", scale " + U.k);
+    }
+
+    private void tearDown() {
+        letGo();
+        for (View v : new View[] {panel, strip}) {
+            if (v == null) continue;
+            try {
+                windows.removeViewImmediate(v);
+            } catch (IllegalArgumentException e) { /* the system was faster */ }
+        }
+        panel = null;
+        strip = null;
+    }
+
+    private void rebuild() {
+        boolean open = panel.openness() > 0, whole = panel.isWhole();
+        tearDown();
+        build();
+        signals.watch(false);
+        if (open) {
+            wakePanel();
+            panel.showNow(whole);
+        }
+    }
+
+    private static int bar(WindowInsets i) { return i.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top; }
+
+    /** Middle of a camera hole at the top, 0 for none. The box a phone gives for it may start at the very edge, so its lower end counts. */
+    private float hole(WindowInsets i) {
+        DisplayCutout d = i.getDisplayCutout();
+        Rect r = d == null ? null : d.getBoundingRectTop();
+        if (r == null || r.isEmpty() || r.width() > screen.width() / 6) return 0;
+        return r.bottom - Math.min(r.width(), r.height()) / 2f;
+    }
+
+    private void insets(WindowInsets i) { panel.setInsets(bar(i), i.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom, hole(i)); }
+
+    @Override public void onConfigurationChanged(Configuration c) {
+        if (!up) return;
+        int what = builtFor.diff(c);
+        if ((what & (android.content.pm.ActivityInfo.CONFIG_DENSITY | android.content.pm.ActivityInfo.CONFIG_LOCALE | android.content.pm.ActivityInfo.CONFIG_SCREEN_SIZE
+                | android.content.pm.ActivityInfo.CONFIG_ORIENTATION | android.content.pm.ActivityInfo.CONFIG_LAYOUT_DIRECTION)) != 0) rebuild();
+        rearranged();
+        refresh(100);
+    }
+
+    /** Looks whether the status bar is there and the phone unlocked, and shows or hides the strip accordingly. */
+    @Override public void rearranged() {
+        if (!up) return;
+        work.removeCallbacks(measure);
+        work.post(measure);
+    }
+
+    private final Runnable measure = () -> {
+        WindowMetrics m;
+        boolean seen;
+        int pop;
+        try {
+            m = windows.getMaximumWindowMetrics();
+            WindowInsets i = m.getWindowInsets();
+            pop = popUp(bar(i));
+            // a bar that was swiped in over a full-screen app counts as hidden, but it is on the list of windows
+            seen = (i.isVisible(WindowInsets.Type.statusBars()) || barListed(bar(i))) && pop != SMALL;
+        } catch (RuntimeException e) {
+            return;
+        }
+        main.post(() -> {
+            if (!up) return;
+            watcher.popUp(pop != NONE);
+            arrange(m, seen);
+        });
+    };
+
+    private void arrange(WindowMetrics m, boolean seen) {
+        if (!up || panel == null || strip.down) return;
+        if (!m.getBounds().equals(screen)) {
+            rebuild();
+        } else {
+            insets(m.getWindowInsets());
+            int h = Math.max(1, bar(m.getWindowInsets()));
+            if (h != stripAt.height) {
+                stripAt.height = h;
+                windows.updateViewLayout(strip, stripAt);
+            }
+        }
+        boolean use = seen && watcher.armed() && Prefs.on(this);
+        int v = use ? View.VISIBLE : View.INVISIBLE;
+        if (strip.getVisibility() == v) return;
+        strip.setVisibility(v);
+        Trail.add("strip: " + (use ? "on" : "off") + ", mode " + watcher.mode() + ", bar " + seen);
+    }
+
+    private boolean barListed(int height) {
+        Rect r = new Rect();
+        for (AccessibilityWindowInfo w : getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+            w.getBoundsInScreen(r);
+            if (r.top <= 0 && r.height() > 0 && r.height() <= 2 * height && r.width() > screen.width() / 2) return true;
+        }
+        return false;
+    }
+
+    private static final int NONE = 0, SMALL = 1, CARD = 2;
+
+    /**
+     * Is one of the phone's pop-ups at the top of the screen? A small one lies mostly within the status bar, so fingers up there are meant for it;
+     * of a card only the reserved space around it reaches that far, and the strip can stay.
+     */
+    private int popUp(int height) {
+        Rect r = new Rect();
+        Region g = new Region();
+        for (AccessibilityWindowInfo w : getWindows()) {
+            if (w.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+            w.getRegionInScreen(g);
+            g.getBounds(r);
+            if (r.top > 2 * height || r.bottom < height * 5 / 4 || r.height() > screen.height() / 2 || r.width() < screen.width() / 3) continue;
+            if (r.bottom > height * 5 / 2) return CARD;
+            if (r.width() < screen.width() * 19 / 20) return SMALL;
+        }
+        return NONE;
+    }
+
+    // ---- the strip and the finger on it
+
+    /** Holds the focus from the first touch until the panel can take it; see at(). Adding a window works at once, changing one does not. */
+    private void hold() {
+        if (holder != null) return;
+        holder = new View(this);
+        try {
+            windows.addView(holder, at(1, 1, LayoutParams.FLAG_NOT_TOUCHABLE | LayoutParams.FLAG_ALT_FOCUSABLE_IM, "Cyber Dropdown focus"));
+        } catch (RuntimeException e) {
+            Log.w("CyberDrop", "no focus", e);
+            holder = null;
+        }
+    }
+
+    private void letGo() {
+        if (holder == null) return;
+        try {
+            windows.removeViewImmediate(holder);
+        } catch (IllegalArgumentException e) { /* already gone */ }
+        holder = null;
+    }
+
+    private final class Strip extends View {
+        private final int slop;
+        private VelocityTracker speed;
+        private float downX, downY;
+        private boolean down, pulled;
+
+        Strip(Context c) {
+            super(c);
+            slop = ViewConfiguration.get(c).getScaledTouchSlop();
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    hold();                 // first of all, before the finger has moved
+                    down = true;
+                    pulled = false;
+                    downX = e.getX();
+                    downY = e.getY();
+                    if (speed != null) speed.recycle();
+                    speed = VelocityTracker.obtain();
+                    speed.addMovement(e);
+                    wakePanel();
+                    panel.pullBegin(Prefs.whole(getContext()));
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    panel.pullBoth();
+                    break;
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (e.getActionIndex() == 0) downY += e.getY(1) - e.getY(0);       // the other finger goes on
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    follow(e);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    follow(e);              // a quick flick may have no other event than this one
+                    speed.computeCurrentVelocity(1000);
+                    done();
+                    if (pulled) {
+                        panel.pullEnd(speed.getYVelocity());
+                    } else {
+                        panel.hide(false);
+                        if (Math.abs(e.getX() - downX) < slop) tap(Math.round(e.getRawX()), Math.round(e.getRawY()));
+                    }
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    done();
+                    Trail.add("strip: finger taken after " + Math.round(e.getY() - downY) + " px, " + (e.getEventTime() - e.getDownTime()) + " ms");
+                    if (!pulled) {
+                        panel.hide(false);
+                        break;
+                    }
+                    // the phone gave the finger to its own dropdown: ours opens by itself, and theirs is sent away behind it
+                    quiet = SystemClock.uptimeMillis() + 800;
+                    panel.cover(true);
+                    panel.show(Prefs.whole(getContext()));
+                    covering = true;
+                    watcher.expect();
+            }
+            return true;
+        }
+
+        private void follow(MotionEvent e) {
+            speed.addMovement(e);
+            float dy = e.getY() - downY;
+            if (!pulled && dy > slop) {
+                pulled = true;
+                downY += slop;
+                dy -= slop;
+            }
+            if (pulled) panel.pull(dy);
+        }
+
+        private void done() {
+            down = false;
+            rearranged();
+        }
+    }
+
+    /** A tap on the strip was meant for what lies under it, for example the chip of a running call. */
+    private void tap(int x, int y) {
+        work.post(() -> {
+            try {
+                AccessibilityNodeInfo n = null;
+                Rect r = new Rect();
+                Region g = new Region();
+                for (AccessibilityWindowInfo w : getWindows()) {
+                    if (w.getType() != AccessibilityWindowInfo.TYPE_SYSTEM) continue;
+                    w.getRegionInScreen(g);
+                    w.getBoundsInScreen(r);
+                    if (g.contains(x, y) && r.height() < screen.height() / 2) n = clickable(w.getRoot(), x, y);
+                    if (n != null) break;
+                }
+                Trail.add("strip: tap" + (n == null ? "" : ", passed on: " + n.performAction(AccessibilityNodeInfo.ACTION_CLICK)));
+                setCacheEnabled(false);         // looking into a window makes the phone send every other app's events here as well
+            } catch (RuntimeException e) {
+                Log.w("CyberDrop", "tap", e);
+            }
+        });
+    }
+
+    private static AccessibilityNodeInfo clickable(AccessibilityNodeInfo n, int x, int y) {
+        if (n == null || !n.isVisibleToUser()) return null;
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        if (!r.contains(x, y)) return null;
+        for (int i = n.getChildCount() - 1; i >= 0; i--) {
+            AccessibilityNodeInfo hit = clickable(n.getChild(i), x, y);
+            if (hit != null) return hit;
+        }
+        return n.isClickable() ? n : null;
+    }
+
+    // ---- the panel comes and goes
+
+    private void wakePanel() {
+        if (panel.getVisibility() == View.VISIBLE) return;
+        drawn = false;
+        PanelView p = panel;
+        p.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> { if (p == panel) drawn(); }));
+        main.removeCallbacks(blank);
+        main.postDelayed(blank, 2000);
+        Signals.time(this, status);
+        panel.setStatus(status);
+        main.removeCallbacks(quietNotes);
+        panel.setNotes(notes);
+        panel.setVisibility(View.VISIBLE);
+        signals.watch(true);
+        refresh(0);
+        main.removeCallbacks(second);
+        main.postDelayed(second, 1000);
+        if (NoteService.running != null) NoteService.running.refresh();
+        Shell.wake();
+        Shell.warm();
+    }
+
+    private void drawn() {
+        main.removeCallbacks(blank);
+        if (!up || drawn || panel.getVisibility() != View.VISIBLE) return;
+        drawn = true;
+        if (awake) wideAwake();
+        if (covering) watcher.dismissTheirs();
+    }
+
+    /** No picture came. Whatever the reason: the owner must still have a dropdown, so the phone's own is left alone. */
+    private final Runnable blank = () -> {
+        if (!up || drawn || panel.getVisibility() != View.VISIBLE) return;
+        Trail.add("panel: no picture, the phone's own dropdown stays");
+        watcher.stepAside();
+        panel.hide(false);
+    };
+
+    private final Runnable second = new Runnable() {
+        @Override public void run() {
+            if (!up || panel.getVisibility() != View.VISIBLE) return;
+            panel.tick();
+            main.postDelayed(this, 1000);
+        }
+    };
+
+    private void flags(int f) {
+        if (panelAt.flags == (KEEP | f)) return;
+        panelAt.flags = KEEP | f;
+        windows.updateViewLayout(panel, panelAt);
+    }
+
+    @Override public void going(boolean open) {
+        awake = open;
+        if (!open) {            // a tap right after closing belongs to the app below
+            flags(ASLEEP);
+            letGo();
+        } else if (drawn) {
+            wideAwake();
+        }
+    }
+
+    private void wideAwake() {
+        flags(AWAKE);
+        if (holder == null) return;
+        // the panel has the focus once this frame is out; only then may the holder go, or the app below would get it for a moment
+        PanelView p = panel;
+        p.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> { if (p == panel && panelAt.flags == (KEEP | AWAKE)) letGo(); }));
+        p.invalidate();
+    }
+
+    @Override public void closed() {
+        awake = covering = false;
+        main.removeCallbacks(blank);
+        flags(ASLEEP);
+        letGo();
+        panel.setVisibility(View.INVISIBLE);
+        signals.watch(false);
+        main.removeCallbacks(second);
+        watcher.look();
+        rearranged();
+    }
+
+    /** Opens the panel without a finger. */
+    void open(boolean whole) {
+        if (!up || !watcher.armed()) return;
+        hold();
+        wakePanel();
+        panel.show(whole);
+    }
+
+    void hide() { if (up && panel.isOpen()) panel.hide(true); }
+
+    String signals() { return up ? watcher.signals() + ", mode " + watcher.mode() + ", bar " + stripAt.height + ", dark mode " + (Tiles.darkLocked() ? "locked" : "open") : "-"; }
+
+    void main(Runnable r) { main.post(() -> { if (up) r.run(); }); }
+
+    // ---- the phone's own dropdown
+
+    @Override public void cover() {
+        Trail.add("shade: theirs opens, ours takes over");
+        quiet = SystemClock.uptimeMillis() + 800;
+        boolean open = awake && panel.isOpen();
+        if (!open) hold();              // an open panel has the focus already
+        wakePanel();
+        panel.cover(true);
+        if (!open) panel.show(Prefs.whole(this));
+        covering = true;
+        if (drawn) watcher.dismissTheirs();
+    }
+
+    @Override public void uncover() {
+        if (!up) return;
+        covering = false;
+        panel.cover(false);
+    }
+    @Override public void locked() { if (up) panel.hide(false); }
+
+    /** Shows the phone's own panel once. */
+    void theirs(boolean quick) {
+        panel.hide(false);
+        main.postDelayed(() -> watcher.openTheirs(quick), 80);
+    }
+
+    private final BroadcastReceiver away = new BroadcastReceiver() {
+        /** Home, recent apps and the like. */
+        @Override public void onReceive(Context c, Intent i) { if (up && SystemClock.uptimeMillis() > quiet) hide(); }
+    };
+
+    @Override public void onSystemActionsChanged() { if (up) watcher.look(); }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (!up || getPackageName().contentEquals(String.valueOf(e.getPackageName()))) return;
+        watcher.onEvent(e);
+        // the power menu lies below this panel
+        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getContentChangeTypes() == 0 && String.valueOf(e.getClassName()).toLowerCase(java.util.Locale.ROOT).contains("globalactions")) hide();
+    }
+
+    @Override public void onInterrupt() {}
+
+    // ---- reading
+
+    /** Reads everything on the worker thread, soon. */
+    private void refresh(long in) {
+        if (!up) return;
+        work.removeCallbacks(reader);
+        work.postDelayed(reader, in);
+    }
+
+    private final Runnable reader = () -> {
+        StatusInfo s = signals.read();
+        Map<Tile, Tile.Now> now = new IdentityHashMap<>();
+        for (Tile t : shown) now.put(t, read(t));
+        float l = light.read();
+        boolean a = light.auto();
+        main.post(() -> {
+            if (!up) return;
+            status = s;
+            panel.setStatus(s);
+            for (Map.Entry<Tile, Tile.Now> e : now.entrySet()) take(e.getKey(), e.getValue());
+            panel.showTiles(true);
+            brightness(l, a);
+        });
+    };
+
+    private Tile.Now read(Tile t) {
+        Tile.Now n = new Tile.Now();
+        try {
+            t.read(this, n);
+        } catch (Exception e) {         // a phone may refuse any of these; that must not cost more than this tile
+            Log.w("CyberDrop", t.id, e);
+            n = new Tile.Now();
+        }
+        return n;
+    }
+
+    private void take(Tile t, Tile.Now n) {
+        if (t.busy && n.value != t.goal) return;        // still on its way
+        t.busy = false;
+        t.take(n);
+    }
+
+    @Override public void changed() { if (up) work.post(() -> refresh(90)); }
+
+    @Override public void brightness() {
+        if (!up) return;
+        work.post(() -> {
+            float l = light.read();
+            boolean a = light.auto();
+            main.post(() -> { if (up) brightness(l, a); });
+        });
+    }
+
+    private void brightness(float l, boolean a) {
+        automatic = a;
+        if (l < 0 || SystemClock.uptimeMillis() < levelMine) return;       // the finger knows better
+        level = l;
+        panel.setBrightness(l);
+    }
+
+    // ---- notifications
+
+    @Override public void notes(List<Note> list) {
+        notes = list;
+        if (!up) return;
+        main.removeCallbacks(quietNotes);
+        // while nobody looks there is no hurry, and a running download would ask for new cards every second
+        if (panel.getVisibility() == View.VISIBLE) panel.setNotes(list);
+        else main.postDelayed(quietNotes, 700);
+    }
+
+    private final Runnable quietNotes = () -> { if (up) panel.setNotes(notes); };
+
+    @Override public void urgent() {
+        if (!up || !panel.isOpen()) return;
+        Trail.add("panel: makes way for a call");
+        hide();
+    }
+
+    @Override public void filter() { changed(); }
+
+    // ---- tiles
+
+    @Override public void tile(Tile t) {
+        if (t.press(this)) return;
+        if (t.state == Tile.NONE) {
+            tileSettings(t);
+            return;
+        }
+        t.goal = t.next();
+        t.busy = true;
+        int turn = ++t.turn, goal = t.goal;
+        Trail.add("tile " + t.id + ": " + t.value + " to " + goal);
+        Tile.Now n = new Tile.Now();
+        t.guess(goal, n);
+        t.state = n.state;
+        if (n.icon != 0) t.icon = n.icon;
+        t.value = goal;                 // a second tap goes back
+        panel.showTiles(true);
+        work.post(() -> attempt(t, goal, turn, 0));
+    }
+
+    /** Worker thread. Tries one way after the other until the phone reports what was asked for. */
+    private void attempt(Tile t, int goal, int turn, int way) {
+        if (t.turn != turn || !up) return;
+        if (way > 2) {
+            Tile.Now n = read(t);
+            main.post(() -> failed(t, turn, n));
+            return;
+        }
+        // the shell can take a moment, and other tiles should not wait for it
+        Shell.later(() -> {
+            boolean done = false;
+            try {
+                done = t.set(this, goal, way);
+            } catch (Exception e) {
+                Trail.add("tile " + t.id + " way " + way + ": " + e);
+            }
+            boolean go = done;
+            if (up) work.post(() -> check(t, goal, turn, way, go ? SystemClock.uptimeMillis() + t.patience() : 0, 60));
+        });
+    }
+
+    private void check(Tile t, int goal, int turn, int way, long until, long wait) {
+        if (t.turn != turn || !up) return;
+        Tile.Now n = read(t);
+        if (n.value == goal) {
+            Trail.add("tile " + t.id + ": " + goal + " by way " + way);
+            main.post(() -> {
+                if (!up || t.turn != turn) return;
+                take(t, n);
+                panel.showTiles(true);
+            });
+            refresh(400);
+        } else if (SystemClock.uptimeMillis() < until) {
+            work.postDelayed(() -> check(t, goal, turn, way, until, Math.min(500, wait * 2)), wait);
+        } else {
+            attempt(t, goal, turn, way + 1);
+        }
+    }
+
+    private void failed(Tile t, int turn, Tile.Now n) {
+        if (!up || t.turn != turn) return;
+        Trail.add("tile " + t.id + ": no way worked, shell " + Shell.ready());
+        t.busy = false;
+        t.take(n);
+        panel.showTiles(true);
+        if (t.pages().length == 0) return;
+        if (!Shell.ready()) Toast.makeText(this, R.string.needs_shizuku, Toast.LENGTH_LONG).show();
+        go(t.pages());
+    }
+
+    @Override public void tileSettings(Tile t) { if (t.pages().length > 0) go(t.pages()); }
+
+    // ---- brightness
+
+    @Override public float level() { return level; }
+    @Override public boolean auto() { return automatic; }
+
+    @Override public void setLevel(float v, boolean last) {
+        level = v;
+        levelMine = SystemClock.uptimeMillis() + 700;
+        light.write(v);
+    }
+
+    @Override public void setAuto(boolean on) {
+        automatic = on;
+        light.auto(on);
+        refresh(300);
+    }
+
+    @Override public void dragging(boolean on) {}
+
+    @Override public void volume(int way) {
+        AudioManager a = getSystemService(AudioManager.class);
+        int[] kinds = {AudioManager.STREAM_MUSIC, AudioManager.STREAM_RING, AudioManager.STREAM_VOICE_CALL, AudioManager.STREAM_ALARM, AudioManager.STREAM_NOTIFICATION}, before = new int[kinds.length];
+        for (int i = 0; i < kinds.length; i++) before[i] = a.getStreamVolume(kinds[i]);
+        a.adjustVolume(way > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
+        main.postDelayed(() -> {
+            if (!up) return;
+            int k = 0;
+            for (int i = kinds.length - 1; i >= 0; i--) if (a.getStreamVolume(kinds[i]) != before[i]) k = i;
+            panel.showLevel(k == 0 ? R.drawable.t_note : k == 3 ? R.drawable.k_st_alarm : R.drawable.k_ring, a.getStreamVolume(kinds[k]) / (float) Math.max(1, a.getStreamMaxVolume(kinds[k])));
+        }, 60);
+    }
+
+    // ---- opening things
+
+    boolean go(Intent i) {
+        try {
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            hide();
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    /** The first of these settings pages the phone has. */
+    boolean go(String... pages) {
+        for (String p : pages) if (go(new Intent(p))) return true;
+        return go(new Intent(Settings.ACTION_SETTINGS));
+    }
+
+    /** Closes the panel first, for what must not have it in the picture. */
+    void after(int action) {
+        panel.hide(false);
+        main.postDelayed(() -> performGlobalAction(action), 220);
+    }
+
+    @Override public void date() { if (!go(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))) go(Settings.ACTION_DATE_SETTINGS); }
+    @Override public void clock() { if (!go(new Intent(AlarmClock.ACTION_SHOW_ALARMS))) go(Settings.ACTION_DATE_SETTINGS); }
+    @Override public void battery() { go(Intent.ACTION_POWER_USAGE_SUMMARY); }
+    @Override public void carrier() { go("android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS", Settings.ACTION_NETWORK_OPERATOR_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS); }
+    @Override public void gear() { go(Settings.ACTION_SETTINGS); }
+    @Override public void gearHeld() { go(new Intent(this, MainActivity.class)); }
+    @Override public void edit() { go(new Intent(this, EditActivity.class)); }
+    @Override public void manage() { go("android.settings.ALL_APPS_NOTIFICATION_SETTINGS", "android.settings.NOTIFICATION_SETTINGS"); }
+
+    static Bundle options() { return ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(Build.VERSION.SDK_INT >= 36 ? 3 : ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle(); }
+
+    private boolean fire(PendingIntent p) {
+        if (p == null) return false;
+        try {
+            p.send(this, 0, null, null, null, null, options());
+            if (p.isActivity()) hide();
+            return true;
+        } catch (PendingIntent.CanceledException e) {       // its app was stopped or updated
+            return false;
+        }
+    }
+
+    @Override public void open(Note n, View from) {
+        PendingIntent p = n.open;
+        if (p == null && n.media != null) p = new MediaController(this, n.media).getSessionActivity();
+        if (fire(p) && n.autoCancel && NoteService.running != null) NoteService.running.dismiss(List.of(n));
+    }
+
+    @Override public void act(Note n, Note.Action a, View from) {
+        if (a.input == null) {
+            fire(a.intent);
+        } else {
+            ReplyActivity.next = a;
+            ReplyActivity.to = n;
+            go(new Intent(this, ReplyActivity.class));
+        }
+    }
+
+    @Override public void guts(Note n, int what) {
+        if (what == NoteCard.SNOOZE) {
+            if (NoteService.running != null) NoteService.running.snooze(n, 3600000);
+            return;
+        }
+        Intent app = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, n.pkg);
+        if (n.channel.isEmpty() || !go(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, n.pkg).putExtra(Settings.EXTRA_CHANNEL_ID, n.channel))) go(app);
+    }
+
+    @Override public void dismiss(Note n) { if (NoteService.running != null) NoteService.running.dismiss(List.of(n)); }
+    @Override public void clearAll(List<Note> list) { if (NoteService.running != null) NoteService.running.dismiss(list); }
+    @Override public MediaCard media(MediaSession.Token t) { return new MediaCard(panel.getContext(), new MediaController(this, t), this); }
+
+    /** For layouts other apps bring along: their dark variant, and the panel closes when a button in there opens something. */
+    @Override public Context remoteContext() {
+        Configuration c = new Configuration(getResources().getConfiguration());
+        c.uiMode = c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK | Configuration.UI_MODE_NIGHT_YES;
+        return new ContextWrapper(createConfigurationContext(c)) {
+            @Override public void startIntentSender(IntentSender s, Intent fill, int mask, int values, int extra, Bundle o) throws IntentSender.SendIntentException {
+                super.startIntentSender(s, fill, mask, values, extra, o);
+                if (opensScreen(s)) hide();
+            }
+        };
+    }
+
+    private static boolean opensScreen(IntentSender s) {
+        Parcel p = Parcel.obtain();
+        try {
+            s.writeToParcel(p, 0);
+            p.setDataPosition(0);
+            PendingIntent i = PendingIntent.CREATOR.createFromParcel(p);
+            return i == null || i.isActivity();
+        } catch (RuntimeException e) {
+            return true;
+        } finally {
+            p.recycle();
+        }
+    }
+}

@@ -1,0 +1,539 @@
+package app.cyberdrop;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
+import android.media.session.MediaSession;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.widget.OverScroller;
+import java.util.List;
+
+/**
+ * The whole dropdown: darkened background, black strip, the card with the switches, the notifications, and the way they move.
+ * Two numbers describe it: "open" (0 gone, 1 first swipe) and "full" (0 six tiles, 1 the whole grid).
+ */
+final class PanelView extends ViewGroup {
+    interface Host extends QsCard.Host, HeadView.Taps, MediaCard.Host {
+        void act(Note n, Note.Action a, View from);
+        void guts(Note n, int what);
+        Context remoteContext();
+        void dismiss(Note n);
+        void clearAll(List<Note> notes);
+        void manage();
+        MediaCard media(MediaSession.Token t);
+        /** Decided: the panel goes on opening, or it closes. */
+        void going(boolean open);
+        /** The panel left the screen. */
+        void closed();
+        /** A volume key, up 1 or down -1. */
+        void volume(int way);
+    }
+
+    private static final int IDLE = 0, OPEN = 1, FULL = 2, SCROLL = 3, DEAD = 4;
+    private static final float LIST_GAP = 12.5f;       // 8T px between the card and the notifications
+
+    private final Host host;
+    private final HeadView head;
+    private final QsCard card;
+    private final NoteList list;
+    private final SliderView mirror;
+    private final LevelView loud;
+    private final Paint shade = new Paint(), top = new Paint(), bottom = new Paint();
+    private final Spring opening = new Spring(340, .0008f, v -> { open = v; place(); });
+    private final Spring filling = new Spring(400, .0008f, v -> { full = v; place(); });
+    private final Spring mirroring = new Spring(700, .01f, v -> { alone = v; place(); });
+    private final Spring uncovering = new Spring(300, .004f, v -> { cover = v; invalidate(); });
+    private final OverScroller scroller;
+    private final int slop, minFling;
+    private float open, full, scroll, alone, cover, dim = .62f;
+    private int bottomInset, headInset;
+    private float hole;
+    private int mode;
+    private float downX, downY, startOpen, startFull, startScroll;
+    private boolean onCard, onList, tap, moved;
+    private VelocityTracker speed;
+    // the first swipe, driven by the strip over the status bar
+    private boolean pulling, both;
+    private float shadedAt;
+
+    PanelView(Context c, Host host) {
+        super(c);
+        this.host = host;
+        ViewConfiguration vc = ViewConfiguration.get(c);
+        slop = vc.getScaledTouchSlop();
+        minFling = vc.getScaledMinimumFlingVelocity();
+        scroller = new OverScroller(c);
+        setWillNotDraw(false);
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setDefaultFocusHighlightEnabled(false);
+        addView(list = new NoteList(c, new ListHost()));
+        addView(card = new QsCard(c, new CardHost()));
+        addView(head = new HeadView(c, host));
+        addView(mirror = new SliderView(c, new CardHost()));
+        mirror.setCard(true);
+        mirror.setVisibility(INVISIBLE);
+        mirror.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        addView(loud = new LevelView(c));
+    }
+
+    // ---- what it shows
+
+    void setTiles(List<Tile> t) { card.setTiles(t); }
+    void showTiles(boolean animate) { card.showTiles(animate); }
+    void setNotes(List<Note> n) { list.set(n, open > .2f); }
+
+    void setStatus(StatusInfo i) {
+        head.show(i);
+        card.show(i);
+    }
+
+    void setBrightness(float v) {
+        card.slider.show(v);
+        mirror.show(v);
+    }
+
+    void setDim(float d) {
+        dim = d;
+        invalidate();
+    }
+
+    /** Heights of the phone's own bars, and the middle of the camera hole from the top, 0 for none. In pixels. */
+    void setInsets(int statusBar, int navigation, float hole) {
+        if (statusBar == headInset && navigation == bottomInset && hole == this.hole) return;
+        headInset = statusBar;
+        bottomInset = navigation;
+        this.hole = hole;
+        head.setCentre(centre());
+        requestLayout();
+    }
+
+    /** Nothing behind the panel shows through, at once; off lets it fade back. */
+    void cover(boolean on) {
+        uncovering.stop();
+        if (on) cover = 1;
+        else if (cover > 0) uncovering.go(cover, 0, 0, null);
+        invalidate();
+    }
+
+    void showLevel(int icon, float level) { loud.show(icon, level); }
+
+    void tick() { list.tick(); }
+
+    // ---- opening and closing
+
+    boolean isOpen() { return open > 0 || opening.running(); }
+    boolean isShown100() { return open >= 1; }
+    float openness() { return open; }
+
+    /** The finger starts pulling at the top. fingers: two open the whole grid. */
+    void pullBegin(boolean both) {
+        opening.stop();
+        filling.stop();
+        pulling = true;
+        this.both = both;
+        startOpen = open;
+        startFull = open > 0 ? full : 0;
+        if (open <= 0) {
+            full = 0;
+            scroll = 0;
+            card.reset();
+            list.reset();
+        }
+    }
+
+    void pullBoth() { both = true; }
+
+    /** How far the finger has moved down since pullBegin. */
+    void pull(float dy) {
+        if (!pulling) return;
+        float first = topEdge() + card.quickHeight(), rest = card.fullHeight() - card.quickHeight();
+        float way = startOpen * first + dy;
+        open = U.clamp01(way / first);
+        full = both ? U.clamp01(startFull + Math.max(0, way - first) / rest) : startFull;
+        place();
+    }
+
+    void pullEnd(float speedY) {
+        if (!pulling) return;
+        pulling = false;
+        float first = topEdge() + card.quickHeight(), rest = card.fullHeight() - card.quickHeight();
+        boolean stay = Math.abs(speedY) > minFling * 2 ? speedY > 0 : open > .4f;
+        settle(stay, speedY / first);
+        if (stay) grow(both && (speedY > minFling || full > .3f), Math.max(0, speedY) / rest);
+    }
+
+    private void settle(boolean show, float v) {
+        opening.go(open, show ? 1 : 0, v, show ? null : this::gone);
+        host.going(show);
+    }
+
+    private void grow(boolean whole, float v) {
+        if (full == (whole ? 1 : 0) && v == 0) return;
+        filling.go(full, whole ? 1 : 0, v, null);
+    }
+
+    /** There at once, as if it had never been away. */
+    void showNow(boolean whole) {
+        if (!isOpen()) pullBegin(false);
+        pulling = false;
+        opening.stop();
+        filling.stop();
+        open = 1;
+        full = whole ? 1 : 0;
+        place();
+        host.going(true);
+    }
+
+    boolean isWhole() { return full > .5f; }
+
+    void show(boolean whole) {
+        if (!isOpen()) pullBegin(false);
+        pulling = false;
+        settle(true, 0);
+        grow(whole, 0);
+    }
+
+    void hide(boolean animate) {
+        pulling = false;
+        mode = IDLE;
+        scroller.abortAnimation();
+        if (animate && open > 0) {
+            settle(false, 0);
+        } else {
+            opening.stop();
+            filling.stop();
+            open = 0;
+            place();
+            gone();
+        }
+    }
+
+    private void gone() {
+        full = 0;
+        scroll = 0;
+        alone = 0;
+        cover = 0;
+        mirroring.stop();
+        filling.stop();
+        uncovering.stop();
+        loud.hide();
+        card.reset();
+        list.reset();
+        place();
+        host.closed();
+    }
+
+    // ---- places
+
+    /** The clock stands beside the camera hole. On the 8T that is 69 of its pixels down; this screen's hole may sit a little elsewhere. */
+    private float centre() { return hole > 0 ? hole : U.f(HeadView.CENTRE); }
+    private float topEdge() { return Math.max(headInset, centre() + U.f(HeadView.HEIGHT - HeadView.CENTRE)); }
+    private int column() { return getWidth() > getHeight() ? Math.min(getWidth(), U.px(1570)) : getWidth(); }
+
+    @Override protected void onMeasure(int ws, int hs) {
+        int w = MeasureSpec.getSize(ws), h = MeasureSpec.getSize(hs), col = w > h ? Math.min(w, U.px(1570)) : w, inner = Math.max(1, col - 2 * U.px(24));
+        card.grid(w > h);
+        int un = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), in = MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY);
+        head.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(Math.round(topEdge()), MeasureSpec.EXACTLY));
+        loud.measure(in, MeasureSpec.makeMeasureSpec(U.idp(44), MeasureSpec.EXACTLY));
+        card.measure(in, un);
+        list.measure(in, un);
+        mirror.measure(in, MeasureSpec.makeMeasureSpec(U.idp(SliderView.ROW), MeasureSpec.EXACTLY));
+        setMeasuredDimension(w, h);
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        int x = (r - l - card.getMeasuredWidth()) / 2;
+        head.layout(0, 0, head.getMeasuredWidth(), head.getMeasuredHeight());
+        for (View v : new View[] {card, list, mirror}) v.layout(x, 0, x + v.getMeasuredWidth(), v.getMeasuredHeight());
+        float edge = topEdge();
+        loud.layout(x, Math.round(edge), x + loud.getMeasuredWidth(), Math.round(edge) + loud.getMeasuredHeight());
+        if (changed || edge != shadedAt) {
+            shadedAt = edge;
+            top.setShader(new LinearGradient(0, edge, 0, edge + U.dp(126), 0xFF000000, 0, Shader.TileMode.CLAMP));
+            bottom.setShader(new LinearGradient(0, b - t - U.dp(96), 0, b - t, 0, 0x55000000, Shader.TileMode.CLAMP));
+        }
+        scroll = U.clamp(scroll, 0, maxScroll());
+        place();
+    }
+
+    private float maxScroll() {
+        return Math.max(0, topEdge() + card.quickHeight() + U.f(LIST_GAP) + list.total() + bottomInset + U.dp(8) - getHeight());
+    }
+
+    private void place() {
+        if (getWidth() == 0) return;
+        card.setFull(full);
+        float h = card.height(), edge = topEdge(), shift = -(1 - open) * (edge + h), see = 1 - alone;
+        head.setTranslationY(shift);
+        head.setAlpha(see);
+        card.setTranslationY(edge + shift - scroll);
+        card.setAlpha(see);
+        list.setTranslationY(edge + h + U.f(LIST_GAP) + shift - scroll);
+        list.setAlpha(see * U.part(open, .25f, 1));
+        mirror.setTranslationY(edge + shift - scroll + h - U.dp(QsCard.sliderUp()) - mirror.getHeight() / 2f);
+        mirror.setAlpha(alone);
+        mirror.setVisibility(alone > 0 ? VISIBLE : INVISIBLE);
+        invalidate();
+    }
+
+    @Override protected void onDraw(Canvas c) {
+        float see = 1 - alone;
+        int w = getWidth(), h = getHeight();
+        shade.setColor(Math.round(255 * Math.max(dim * open, cover) * see) << 24);
+        c.drawRect(0, 0, w, h, shade);
+        top.setAlpha(Math.round(255 * open * see));
+        c.drawRect(0, topEdge(), w, topEdge() + U.dp(126), top);
+        bottom.setAlpha(Math.round(255 * open * see));
+        c.drawRect(0, h - U.dp(96), w, h, bottom);
+    }
+
+    // ---- touch
+
+    private void anchor(MotionEvent e) {
+        downX = e.getX();
+        downY = e.getY();
+        startOpen = open;
+        startFull = full;
+        startScroll = scroll;
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            if (speed != null) speed.recycle();
+            speed = VelocityTracker.obtain();
+            moved = false;
+        }
+        if (speed != null) speed.addMovement(e);
+        if (e.getActionMasked() == MotionEvent.ACTION_MOVE) moved = true;
+        if (e.getActionMasked() == MotionEvent.ACTION_UP && !moved) {
+            // a flick can be so short that nothing was reported between its two ends
+            MotionEvent m = MotionEvent.obtain(e);
+            m.setAction(MotionEvent.ACTION_MOVE);
+            super.dispatchTouchEvent(m);
+            m.recycle();
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                mode = IDLE;
+                tap = true;
+                anchor(e);
+                float bottomOfCard = card.getTranslationY() + card.height();
+                boolean inside = e.getX() >= card.getLeft() && e.getX() < card.getRight();
+                onCard = e.getY() < bottomOfCard && inside || e.getY() < topEdge();
+                onList = !onCard && inside && e.getY() < list.getTranslationY() + list.total();
+                if (!scroller.isFinished()) {
+                    scroller.abortAnimation();
+                    mode = SCROLL;
+                    return true;
+                }
+                if (opening.running() || pulling) {
+                    opening.stop();
+                    mode = OPEN;
+                    return true;
+                }
+                if (filling.running()) {
+                    filling.stop();
+                    mode = FULL;
+                    return true;
+                }
+                return false;
+            case MotionEvent.ACTION_MOVE:
+                if (mode != IDLE) return true;
+                float dx = e.getX() - downX, dy = e.getY() - downY;
+                if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                    if (dy > 0) mode = scroll > 0 && !(onCard && e.getY() < topEdge()) ? SCROLL : full < 1 ? FULL : DEAD;
+                    else mode = full > 0 ? FULL : onList && scroll < maxScroll() - 1 ? SCROLL : OPEN;
+                    tap = false;
+                    anchor(e);
+                    return true;
+                }
+        }
+        return false;
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) return true;
+        if (mode == IDLE && e.getActionMasked() == MotionEvent.ACTION_MOVE) {
+            if (Math.abs(e.getX() - downX) > slop) tap = false;
+            onInterceptTouchEvent(e);
+        }
+        float dy = e.getY() - downY, rest = Math.max(1, card.fullHeight() - card.quickHeight());
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_POINTER_UP:
+                // keep following the finger that stays
+                if (e.getActionIndex() == 0 && e.getPointerCount() > 1) downY += e.getY(1) - e.getY(0);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (mode == OPEN) open = U.clamp01(startOpen + dy / (topEdge() + card.height()));
+                else if (mode == FULL) full = U.clamp01(startFull + dy / rest);
+                else if (mode == SCROLL) {
+                    float to = startScroll - dy;
+                    scroll = U.clamp(to, 0, maxScroll());
+                    if (to < -slop && full < 1) {       // pulled past the top: the grid opens under the same finger
+                        anchor(e);
+                        mode = FULL;
+                    }
+                }
+                if (mode != IDLE) place();
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                boolean up = e.getActionMasked() == MotionEvent.ACTION_UP;
+                float v = 0;
+                if (speed != null) {
+                    speed.computeCurrentVelocity(1000);
+                    v = speed.getYVelocity();
+                }
+                boolean fling = Math.abs(v) > minFling * 2;
+                if (mode == OPEN) {
+                    boolean stay = fling ? v > 0 : open > .5f;
+                    settle(stay || !up, v / (topEdge() + card.height()));
+                } else if (mode == FULL) {
+                    grow(up && fling ? v > 0 : full > .5f, v / rest);
+                } else if (mode == SCROLL) {
+                    if (fling && up) {
+                        scroller.fling(0, Math.round(scroll), 0, Math.round(-v), 0, 0, 0, Math.round(maxScroll()));
+                        postInvalidateOnAnimation();
+                    }
+                } else if (mode == IDLE && up && tap && !onCard && !onList) {
+                    hide(true);
+                }
+                mode = IDLE;
+        }
+        return true;
+    }
+
+    @Override public void computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            scroll = U.clamp(scroller.getCurrY(), 0, maxScroll());
+            place();
+            postInvalidateOnAnimation();
+        }
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_ESCAPE) {
+            if (!down && !e.isCanceled()) back();
+            return true;
+        }
+        if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (down) host.volume(k == KeyEvent.KEYCODE_VOLUME_UP ? 1 : -1);
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    /** Back folds the grid first and closes the panel second. */
+    void back() {
+        if (full > 0 && filling.goal() > 0) grow(false, 0);
+        else hide(true);
+    }
+
+    // ---- the parts talk to the owner, except where the panel itself has to act
+
+    private class CardHost implements QsCard.Host {
+        @Override public void tile(Tile t) { host.tile(t); }
+        @Override public void tileSettings(Tile t) { host.tileSettings(t); }
+        @Override public void date() { host.date(); }
+        @Override public void carrier() { host.carrier(); }
+        @Override public void edit() { host.edit(); }
+        @Override public void gear() { host.gear(); }
+        @Override public void gearHeld() { host.gearHeld(); }
+        @Override public float level() { return host.level(); }
+        @Override public boolean auto() { return host.auto(); }
+
+        @Override public void setLevel(float v, boolean last) {
+            mirror.show(v);
+            host.setLevel(v, last);
+        }
+
+        @Override public void setAuto(boolean on) { host.setAuto(on); }
+
+        /** Only the slider stays while the brightness changes, so the screen behind can be judged. */
+        @Override public void dragging(boolean on) {
+            mirroring.go(alone, on ? 1 : 0, 0, null);
+            host.dragging(on);
+        }
+    }
+
+    private final class ListHost implements NoteList.Host {
+        @Override public void open(Note n, View from) { host.open(n, from); }
+        @Override public void act(Note n, Note.Action a, View from) { host.act(n, a, from); }
+        @Override public void toggle(NoteCard c) { list.toggle(c); }
+        @Override public void hold(NoteCard c) { list.guts(c, true); }
+
+        @Override public void guts(Note n, int what) {
+            list.closeGuts();
+            if (what >= 0) host.guts(n, what);
+        }
+
+        @Override public Context remoteContext() { return host.remoteContext(); }
+        @Override public void dismiss(Note n) { host.dismiss(n); }
+        @Override public void clearAll(List<Note> notes) { host.clearAll(notes); }
+        @Override public void manage() { host.manage(); }
+        @Override public MediaCard media(MediaSession.Token t) { return host.media(t); }
+
+        @Override public void resized() {
+            float max = maxScroll();
+            if (scroll > max) {
+                scroll = max;
+                place();
+            }
+        }
+    }
+
+    /** The volume while the keys are pressed: the phone's own display would be hidden behind the panel. */
+    private static final class LevelView extends View {
+        private final Paint back = Look.fill(Look.PANEL), line = Look.line(Look.CYAN, U.f(QsCard.LINE)), rest = Look.fill(Look.TRACK), full = Look.fill(Look.YELLOW);
+        private Drawable icon;
+        private float level;
+        private final Runnable fade = () -> animate().alpha(0).setDuration(200).withEndAction(this::hide);
+
+        LevelView(Context c) {
+            super(c);
+            setVisibility(INVISIBLE);
+        }
+
+        void show(int res, float v) {
+            icon = Look.icon(getContext(), res, Look.CYAN);
+            level = U.clamp01(v);
+            animate().cancel();
+            setAlpha(1);
+            setVisibility(VISIBLE);
+            invalidate();
+            removeCallbacks(fade);
+            postDelayed(fade, 1300);
+        }
+
+        void hide() {
+            removeCallbacks(fade);
+            setVisibility(INVISIBLE);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float o = U.f(QsCard.LINE) / 2, w = getWidth(), h = getHeight(), r = U.f(QsCard.RADIUS), cy = h / 2, s = U.dp(20), t = U.dp(2), x0 = U.dp(56), x1 = w - U.dp(22);
+            c.drawRoundRect(o, o, w - o, h - o, r, r, back);
+            c.drawRoundRect(o, o, w - o, h - o, r, r, line);
+            icon.setBounds(Math.round(U.dp(20)), Math.round(cy - s / 2), Math.round(U.dp(20) + s), Math.round(cy + s / 2));
+            icon.draw(c);
+            c.drawRoundRect(x0, cy - t, x1, cy + t, t, t, rest);
+            c.drawRoundRect(x0, cy - t, U.lerp(x0, x1, level), cy + t, t, t, full);
+        }
+    }
+}

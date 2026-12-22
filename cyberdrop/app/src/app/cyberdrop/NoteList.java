@@ -1,0 +1,577 @@
+package app.cyberdrop;
+
+import android.animation.ValueAnimator;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.media.session.MediaSession;
+import android.text.TextPaint;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The notifications: sections with a cyan outline each, a title row where Android 11 has one, and "Manage" / "Clear all" below.
+ * Every row glides from where it is to where it belongs; nothing jumps.
+ */
+final class NoteList extends ViewGroup {
+    interface Host extends NoteCard.Host {
+        void dismiss(Note n);
+        void clearAll(List<Note> notes);
+        void manage();
+        /** The list became longer or shorter. */
+        void resized();
+        MediaCard media(MediaSession.Token t);
+    }
+
+    // measured: sections stand 4 dp apart; a title row is 40 dp and has a 1 dp line below it
+    private static final float GAP = 4, TITLE = 39, DIVIDER = 1, FOOT_GAP = 7.7f, FOOT = 48;
+
+    private static final class Row {
+        final View view;
+        final Object id;
+        Note note;
+        int section;
+        float y, h, y0, h0, y1, h1, alpha = 1, a0 = 1, a1 = 1;
+        boolean fresh = true, leaving;
+        ValueAnimator slide;
+
+        Row(View v, Object id) {
+            view = v;
+            this.id = id;
+        }
+    }
+
+    private final Host host;
+    private final List<Row> rows = new ArrayList<>(), gone = new ArrayList<>();
+    private final Map<Object, Row> byId = new HashMap<>();
+    private final java.util.Set<String> openKeys = new java.util.HashSet<>(), openGroups = new java.util.HashSet<>();
+    private String gutsKey;
+    private List<Note> notes = new ArrayList<>();
+    private final Paint line = Look.line(Look.CYAN, U.f(QsCard.LINE)), back = Look.fill(Look.PANEL), between = Look.fill(Look.BETWEEN);
+    private final Path clip = new Path();
+    private final RectF box = new RectF();
+    private final Foot foot;
+    private float footY, footY0, footY1, total;
+    private ValueAnimator move;
+    private boolean animateNext, settled;
+    private int swipeSlop;
+    // the row being swiped away
+    private Row swiped;
+    private float downX, downY;
+    private boolean swiping;
+    private VelocityTracker speed;
+
+    NoteList(Context c, Host host) {
+        super(c);
+        this.host = host;
+        swipeSlop = ViewConfiguration.get(c).getScaledTouchSlop();
+        setWillNotDraw(false);
+        addView(foot = new Foot(c));
+    }
+
+    // ---- content
+
+    void set(List<Note> list, boolean animate) {
+        notes = list;
+        fill(animate);
+    }
+
+    private void fill(boolean animate) {
+        List<Row> now = new ArrayList<>();
+        int last = -1;
+        boolean above = false;
+        for (Note n : notes) {
+            if (n.section != last) {
+                int title = title(n.section, above);
+                if (title != 0) now.add(row("title" + n.section, n.section, null, () -> new Title(getContext(), title, n.section == Note.SILENT)));
+                last = n.section;
+                above = true;
+            }
+            Row r;
+            if (n.media != null && n.section == Note.MEDIA) {
+                r = row("media" + n.key + n.media.hashCode(), n.section, n, () -> host.media(n.media));
+                ((MediaCard) r.view).bind(n);
+            } else {
+                r = row(n.key, n.section, n, () -> new NoteCard(getContext(), host));
+                NoteCard c = (NoteCard) r.view;
+                c.groupOpen = openGroups.contains(n.key);
+                c.open = !c.groupOpen && openKeys.contains(n.key);
+                c.guts = n.key.equals(gutsKey);
+                if (c.note != null && (c.note.isGroup() || n.isGroup())) c.note = null;     // groups change with their children
+                c.bind(n);
+            }
+            now.add(r);
+            if (n.isGroup() && openGroups.contains(n.key)) for (Note k : n.children) {
+                Row kid = row("in " + k.key, n.section, k, () -> new NoteCard(getContext(), host));
+                NoteCard c = (NoteCard) kid.view;
+                c.open = openKeys.contains(k.key);
+                c.guts = k.key.equals(gutsKey);
+                c.bind(k);
+                now.add(kid);
+            }
+        }
+        for (Row r : rows) if (!now.contains(r)) {
+            r.leaving = true;
+            byId.remove(r.id);
+            gone.add(r);
+            if (swiped == r) swiped = null;
+        }
+        rows.clear();
+        rows.addAll(now);
+        foot.set(notes.isEmpty(), clearable());
+        animateNext = animate && settled;
+        requestLayout();
+    }
+
+    private Row row(Object id, int section, Note n, java.util.function.Supplier<View> make) {
+        Row r = byId.get(id);
+        if (r == null) {
+            r = new Row(make.get(), id);
+            byId.put(id, r);
+            addView(r.view, 0);
+        }
+        r.section = section;
+        r.note = n;
+        return r;
+    }
+
+    private static int title(int section, boolean above) {
+        return section == Note.PEOPLE ? R.string.conversations : section == Note.SILENT ? R.string.silent : section == Note.ALERTING && above ? R.string.notifications : 0;
+    }
+
+    private boolean clearable() {
+        for (Note n : notes) if (n.dismissable()) return true;
+        return false;
+    }
+
+    boolean isEmpty() { return notes.isEmpty(); }
+
+    void toggle(NoteCard c) {
+        java.util.Set<String> set = c.note.isGroup() ? openGroups : openKeys;
+        if (!set.remove(c.note.key)) set.add(c.note.key);
+        fillCard(c);
+    }
+
+    void guts(NoteCard c, boolean on) {
+        gutsKey = on ? c.note.key : null;
+        fill(true);
+        for (Row r : rows) if (r.view instanceof NoteCard) ((NoteCard) r.view).rebuild();
+    }
+
+    void closeGuts() {
+        if (gutsKey == null) return;
+        gutsKey = null;
+        fill(true);
+        for (Row r : rows) if (r.view instanceof NoteCard) ((NoteCard) r.view).rebuild();
+    }
+
+    private void fillCard(NoteCard c) {
+        fill(true);
+        c.rebuild();
+    }
+
+    /** Everything folded again, for the next time the panel opens. */
+    void reset() {
+        if (openKeys.isEmpty() && openGroups.isEmpty() && gutsKey == null) return;
+        openKeys.clear();
+        openGroups.clear();
+        gutsKey = null;
+        fill(false);
+        for (Row r : rows) if (r.view instanceof NoteCard) ((NoteCard) r.view).rebuild();
+    }
+
+    void tick() {
+        for (Row r : rows) {
+            if (r.view instanceof NoteCard) ((NoteCard) r.view).tick();
+            else if (r.view instanceof MediaCard) ((MediaCard) r.view).tick();
+        }
+    }
+
+    float total() { return total; }
+
+    // ---- places
+
+    @Override protected void onMeasure(int ws, int hs) {
+        int w = MeasureSpec.getSize(ws), inner = w - 2 * U.px(QsCard.LINE);
+        for (Row r : rows) r.view.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+        foot.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(U.idp(notes.isEmpty() ? 64 : FOOT), MeasureSpec.EXACTLY));
+        float y = 0;
+        int last = -1;
+        float edge = U.f(QsCard.LINE);
+        for (int i = 0; i < rows.size(); i++) {
+            Row r = rows.get(i);
+            if (r.section != last) {
+                if (last >= 0) y += edge + U.dp(GAP);
+                y += edge;
+                last = r.section;
+            } else {
+                y += U.dp(DIVIDER);
+            }
+            r.y1 = y;
+            r.h1 = r.view.getMeasuredHeight();
+            r.a1 = 1;
+            y += r.h1;
+        }
+        if (last >= 0) y += edge + U.dp(FOOT_GAP);
+        footY1 = y;
+        float before = total;
+        total = y + foot.getMeasuredHeight();
+        setMeasuredDimension(w, Math.max(1, (int) Math.ceil(total)));
+        if (before != total) post(host::resized);
+    }
+
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        int x = U.px(QsCard.LINE);
+        for (Row row : rows) row.view.layout(x, 0, x + row.view.getMeasuredWidth(), row.view.getMeasuredHeight());
+        foot.layout(0, 0, foot.getMeasuredWidth(), foot.getMeasuredHeight());
+        if (move != null) move.cancel();
+        if (!animateNext) {
+            for (Row row : rows) {
+                row.y = row.y1;
+                row.h = row.h1;
+                row.alpha = 1;
+                row.fresh = false;
+            }
+            footY = footY1;
+            drop();
+            settled = true;
+            place();
+            return;
+        }
+        animateNext = false;
+        for (Row row : rows) {
+            if (row.fresh) {        // a new row grows in at its place
+                row.y = row.y1 - U.dp(12);
+                row.h = row.h1;
+                row.alpha = 0;
+                row.fresh = false;
+            }
+            row.y0 = row.y;
+            row.h0 = row.h;
+            row.a0 = row.alpha;
+        }
+        for (Row row : gone) {
+            row.a0 = row.alpha;
+            row.a1 = 0;
+        }
+        footY0 = footY;
+        move = ValueAnimator.ofFloat(0, 1).setDuration(360);
+        move.setInterpolator(Look.STANDARD);
+        move.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            for (Row row : rows) {
+                row.y = U.lerp(row.y0, row.y1, f);
+                row.h = U.lerp(row.h0, row.h1, f);
+                row.alpha = U.lerp(row.a0, 1, f);
+            }
+            for (Row row : gone) row.alpha = U.lerp(row.a0, 0, Math.min(1, f * 1.6f));
+            footY = U.lerp(footY0, footY1, f);
+            if (f >= 1) drop();
+            place();
+        });
+        place();
+        move.start();
+    }
+
+    private void drop() {
+        if (gone.isEmpty()) return;
+        List<Row> old = new ArrayList<>(gone);
+        gone.clear();
+        for (Row r : old) removeView(r.view);
+    }
+
+    private void place() {
+        for (Row r : rows) {
+            r.view.setTranslationY(r.y);
+            r.view.setAlpha(r.alpha * fadeOf(r));
+        }
+        for (Row r : gone) {
+            r.view.setTranslationY(r.y);
+            r.view.setAlpha(r.alpha * fadeOf(r));
+        }
+        foot.setTranslationY(footY);
+        invalidate();
+    }
+
+    private float fadeOf(Row r) {
+        float x = Math.abs(r.view.getTranslationX());
+        return x == 0 ? 1 : 1 - U.part(x, 0, getWidth() * .9f);
+    }
+
+    // ---- drawing: a rounded box per section, its rows inside, the outline on top
+
+    /** Calls back with the box of every section as it stands right now. */
+    private interface Each { void box(RectF b, int from, int to); }
+
+    private void sections(Each e) {
+        float edge = U.f(QsCard.LINE);
+        for (int i = 0; i < rows.size(); ) {
+            int j = i;
+            while (j + 1 < rows.size() && rows.get(j + 1).section == rows.get(i).section) j++;
+            Row a = rows.get(i), b = rows.get(j);
+            box.set(0, a.y - edge, getWidth(), b.y + b.h + edge);
+            e.box(box, i, j);
+            i = j + 1;
+        }
+    }
+
+    @Override protected void dispatchDraw(Canvas c) {
+        float o = U.f(QsCard.LINE) / 2, rad = U.f(QsCard.RADIUS);
+        long time = getDrawingTime();
+        sections((b, from, to) -> {
+            float a = 0;
+            for (int i = from; i <= to; i++) a = Math.max(a, rows.get(i).alpha);
+            back.setAlpha(Math.round(255 * a));
+            line.setAlpha(Math.round(255 * a));
+            b.inset(o, o);
+            c.drawRoundRect(b, rad, rad, back);
+            clip.rewind();
+            clip.addRoundRect(b, rad, rad, Path.Direction.CW);
+            c.save();
+            c.clipPath(clip);
+            for (int i = from; i <= to; i++) {
+                Row r = rows.get(i);
+                if (i > from) c.drawRect(0, r.y - U.dp(DIVIDER), getWidth(), r.y, between);
+                c.save();
+                c.clipRect(0, r.y, getWidth(), r.y + r.h);
+                drawChild(c, r.view, time);
+                c.restore();
+            }
+            c.restore();
+            c.drawRoundRect(b, rad, rad, line);
+        });
+        for (Row r : gone) {
+            c.save();
+            c.clipRect(0, r.y, getWidth(), r.y + r.h);
+            drawChild(c, r.view, time);
+            c.restore();
+        }
+        drawChild(c, foot, time);
+    }
+
+    // ---- swiping a notification away
+
+    private Row at(float y) {
+        for (Row r : rows) if (y >= r.y && y < r.y + r.h) return r;
+        return null;
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent e) {
+        // rows are clipped while they grow, so only what can be seen may be touched
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            swiped = at(e.getY());
+            if (swiped != null && (swiped.note == null || swiped.view.getTranslationX() != 0)) swiped = null;
+            downX = e.getX();
+            downY = e.getY();
+            swiping = false;
+        }
+        return super.dispatchTouchEvent(e);
+    }
+
+    @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && swiped != null && !swiping) {
+            float dx = Math.abs(e.getX() - downX);
+            if (dx > swipeSlop && dx > Math.abs(e.getY() - downY) * 1.2f) {
+                begin(e);
+                return true;
+            }
+        }
+        return swiping;
+    }
+
+    private void begin(MotionEvent e) {
+        swiping = true;
+        downX += Math.signum(e.getX() - downX) * swipeSlop;
+        getParent().requestDisallowInterceptTouchEvent(true);
+        speed = VelocityTracker.obtain();
+        speed.addMovement(e);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) return swiped != null;
+        if (!swiping) {
+            onInterceptTouchEvent(e);
+            return true;
+        }
+        Row r = swiped;
+        if (r == null) {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) finish();
+            return true;
+        }
+        speed.addMovement(e);
+        float dx = e.getX() - downX, w = getWidth();
+        boolean can = r.note.dismissable();
+        r.view.setTranslationX(can ? dx : (float) Math.tanh(dx / w * 2) * w * .16f);
+        place();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                speed.computeCurrentVelocity(1000);
+                float v = speed.getXVelocity(), x = r.view.getTranslationX();
+                boolean fast = Math.abs(v) > U.dp(500) && Math.signum(v) == Math.signum(dx) && Math.abs(dx) > U.dp(16);
+                boolean away = can && e.getActionMasked() == MotionEvent.ACTION_UP && (fast || Math.abs(x) > w * .5f);
+                slide(r, x, away ? Math.signum(x) * w * 1.05f : 0, away);
+                finish();
+        }
+        return true;
+    }
+
+    private void finish() {
+        swiping = false;
+        swiped = null;
+        if (speed != null) speed.recycle();
+        speed = null;
+    }
+
+    /** What the phone kept, for example the lasting ones of a group, slides in again. */
+    private final Runnable comeBack = this::comeBack;
+
+    private void comeBack() {
+        for (Row r : rows) if (r != swiped && r.view.getTranslationX() != 0 && (r.slide == null || !r.slide.isRunning())) slide(r, r.view.getTranslationX(), 0, false);
+    }
+
+    private void waitForPhone(int ms) {
+        removeCallbacks(comeBack);
+        postDelayed(comeBack, ms);
+    }
+
+    private void slide(Row r, float from, float to, boolean away) {
+        ValueAnimator a = r.slide = ValueAnimator.ofFloat(from, to).setDuration(away ? 200 : 260);
+        a.setInterpolator(Look.STANDARD);
+        a.addUpdateListener(x -> {
+            float f = (float) x.getAnimatedValue();
+            r.view.setTranslationX(f);
+            place();
+            if (f != to || !away || r.leaving) return;
+            host.dismiss(r.note);
+            waitForPhone(900);
+        });
+        a.start();
+    }
+
+    /** Clear all: the rows leave one after the other, then the phone is told. */
+    private void clearAll() {
+        List<Note> out = new ArrayList<>();
+        for (Note n : notes) if (n.dismissable()) out.add(n);
+        clear(out);
+    }
+
+    private void clear(List<Note> out) {
+        int i = 0;
+        for (Row r : rows) {
+            if (r.note == null || !r.note.clears() || r.y > getHeight()) continue;
+            boolean mine = false;
+            for (Note n : out) mine |= n == r.note || n.children.contains(r.note);
+            if (mine) r.view.animate().translationX(getWidth() * 1.05f).setStartDelay(Math.min(i++, 8) * 40L).setDuration(220).setInterpolator(Look.STANDARD);
+        }
+        int wait = i == 0 ? 0 : Math.min(i, 9) * 40 + 200;
+        postDelayed(() -> host.clearAll(out), wait);
+        waitForPhone(wait + 900);
+    }
+
+    // ---- small parts
+
+    /** "Notifications", "Conversations", "Other notifications". */
+    private final class Title extends View {
+        private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final String text;
+        private final boolean cross;
+        private final Paint x = Look.line(Look.NOTE_TEXT, U.dp(1.4f));
+
+        Title(Context c, int name, boolean cross) {
+            super(c);
+            text = c.getString(name);
+            this.cross = cross;
+            p.setTypeface(Look.regular(c));
+            p.setTextSize(U.dp(12));
+            p.setColor(Look.NOTE_TITLE);
+            setContentDescription(text);
+        }
+
+        @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), U.idp(TITLE)); }
+
+        @Override protected void onDraw(Canvas c) {
+            float cy = getHeight() / 2f + U.f(1.5f), pad = U.dp(NoteCard.PAD);
+            c.drawText(text, pad + U.dp(1), cy - (p.ascent() + p.descent()) / 2, p);
+            if (cross && any()) {
+                float s = U.dp(4.5f), cx = getWidth() - pad - U.dp(7);
+                c.drawLine(cx - s, cy - s, cx + s, cy + s, x);
+                c.drawLine(cx - s, cy + s, cx + s, cy - s, x);
+            }
+        }
+
+        private boolean any() {
+            for (Note n : notes) if (n.section == Note.SILENT && n.dismissable()) return true;
+            return false;
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (!cross || !any() || e.getX() < getWidth() - U.dp(48)) return false;
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) performClick();
+            return true;
+        }
+
+        @Override public boolean performClick() {
+            super.performClick();
+            List<Note> out = new ArrayList<>();
+            for (Note n : notes) if (n.section == Note.SILENT && n.dismissable()) out.add(n);
+            clear(out);
+            return true;
+        }
+    }
+
+    /** "Manage" on the left, "Clear all" on the right; or the line that says there is nothing. */
+    private final class Foot extends ViewGroup {
+        private final NoteCard.ActionView manage, clear;
+        private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private boolean empty;
+
+        Foot(Context c) {
+            super(c);
+            setWillNotDraw(false);
+            addView(manage = new NoteCard.ActionView(c, c.getString(R.string.manage), Look.CYAN));
+            addView(clear = new NoteCard.ActionView(c, c.getString(R.string.clear_all), Look.CYAN));
+            manage.setOnClickListener(v -> host.manage());
+            clear.setOnClickListener(v -> clearAll());
+            p.setTypeface(Look.regular(c));
+            p.setTextSize(U.dp(14));
+            p.setColor(0xFFFFFFFF);
+            p.setTextAlign(Paint.Align.CENTER);
+        }
+
+        void set(boolean empty, boolean canClear) {
+            this.empty = empty;
+            manage.setVisibility(empty ? GONE : VISIBLE);
+            clear.setVisibility(empty || !canClear ? GONE : VISIBLE);
+            requestLayout();
+            invalidate();
+        }
+
+        @Override protected void onMeasure(int w, int h) {
+            int half = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w) / 2, MeasureSpec.AT_MOST);
+            manage.measure(half, h);
+            clear.measure(half, h);
+            setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h));
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int x = U.px(QsCard.LINE) + U.idp(4);
+            manage.layout(x, 0, x + manage.getMeasuredWidth(), b - t);
+            clear.layout(r - l - x - clear.getMeasuredWidth(), 0, r - l - x, b - t);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            if (empty) c.drawText(getContext().getString(R.string.no_notifications), getWidth() / 2f, getHeight() / 2f - (p.ascent() + p.descent()) / 2, p);
+        }
+    }
+}
