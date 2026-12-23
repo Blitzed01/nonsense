@@ -33,7 +33,8 @@ final class QsCard extends ViewGroup {
         default void moved() {}
     }
 
-    interface Disc { void at(float x, float y, float a); }
+    /** A tile on glass: where its middle is, how much of the glass is there, how much of the lit look, how visible the whole is, how much of a finger is on it and where that came down. */
+    interface Disc { void at(float x, float y, float there, float on, float a, float held, float touchX, float touchY); }
 
     static final float LINE = 3, RADIUS = 33;                                   // 8T px
     private static final float QUICK_H = 230.4f, QUICK_Y = 83.9f, QUICK_X = 37, DATE_Y = 29.7f;       // dp
@@ -54,6 +55,7 @@ final class QsCard extends ViewGroup {
     private int columns = 4, rows = 3;
     private float full, page;
     private boolean glass;
+    private Glass.Glow glow;
     private final Spring turn = new Spring(420, .002f, v -> { page = v; place(); });
     private final int slop;
     private float downX, downY, startPage;
@@ -76,9 +78,10 @@ final class QsCard extends ViewGroup {
         gear.setOnLongClickListener(v -> { host.gearHeld(); return true; });
     }
 
-    /** The panel draws this card's back, outline and the discs of its switched-off tiles as glass. */
+    /** The panel draws this card's back, its outline and the discs of its tiles as glass. */
     void setGlass(boolean on) {
         glass = on;
+        if (on && glow == null) glow = new Glass.Glow(Look.CYAN, .128f, 8, false);
         slider.setGlass(on);
         for (TileView v : tiles) v.setGlass(on);
         invalidate();
@@ -87,13 +90,15 @@ final class QsCard extends ViewGroup {
     /** A tile's look is changing. */
     void moved() { host.moved(); }
 
-    /** The switched-off tiles, for the glass. x, y: where this card is. */
+    /** The tiles as they stand right now, for the glass. x, y: where this card is. */
     void discs(Canvas c, float x, float y, Disc d) {
         c.save();
         c.clipRect(x + U.f(LINE), y + U.f(LINE), x + getWidth() - U.f(LINE), y + height() - U.dp(SLIDER_UP) - U.dp(SliderView.ROW / 2));
         for (int i = 0; i < tiles.size(); i++) {
             TileView v = tiles.get(i);
-            if (v.getVisibility() == VISIBLE && v.off() > 0) d.at(x + v.getTranslationX() + v.getWidth() / 2f, y + v.getTranslationY() + U.dp(TileView.DISC / 2), v.off() * v.getAlpha());
+            if (v.getVisibility() != VISIBLE) continue;
+            float cx = x + v.getTranslationX() + v.getWidth() / 2f, cy = y + v.getTranslationY() + U.dp(TileView.DISC / 2);
+            d.at(cx, cy, v.there(), v.on(), v.getAlpha(), v.held(), cx + v.touchX(), cy + v.touchY());
         }
         c.restore();
     }
@@ -258,6 +263,7 @@ final class QsCard extends ViewGroup {
             handle.setAlpha(Math.round(255 * a));
             float hw = U.dp(33) / 2, hh = U.dp(4) / 2, y = h - U.dp(HANDLE_UP);
             c.drawRoundRect(w / 2 - hw, y - hh, w / 2 + hw, y + hh, hh, hh, handle);
+            if (glass) glow.draw(c, w / 2 - hw, y - hh, w / 2 + hw, y + hh, a);
         }
         int pages = pages();
         float late = U.part(full, .5f, 1);
@@ -283,6 +289,9 @@ final class QsCard extends ViewGroup {
     }
 
     // ---- turning pages
+
+    /** On glass a tile answers the finger at once; if that turns out to swipe, the tile lets go again. */
+    @Override public boolean shouldDelayChildPressedState() { return !glass; }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {

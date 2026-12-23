@@ -49,7 +49,7 @@ class NoteCard extends ViewGroup {
     Note note;
     boolean open, groupOpen, guts;
     private final TextPaint name = new TextPaint(Paint.ANTI_ALIAS_FLAG), titleP = new TextPaint(Paint.ANTI_ALIAS_FLAG), textP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private boolean glass;
+    private boolean glass, dark = true;
     private final Paint film = new Paint();
     private final Paint back = new Paint(), bar = Look.fill(0), press = Look.fill(0x18FFFFFF), round = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Drawable arrow;
@@ -90,23 +90,29 @@ class NoteCard extends ViewGroup {
             return;
         }
         note = n;
-        boolean dark = true;
+        colours();
+        remoteFailed = false;
+        rebuild();
+    }
+
+    /** What the note's own colour and the ground it lies on make of every word and icon. */
+    private void colours() {
+        Note n = note;
+        dark = true;
         int bg = Look.PANEL;
         if (n.colorized && n.color != 0) {
             bg = n.color | 0xFF000000;
             dark = Contrast.luminance(bg) < .4f;
         }
         back.setColor(bg);
-        strong = dark ? Look.NOTE_TITLE : 0xDE000000;
-        soft = n.colorized ? (dark ? 0xDDFFFFFF : 0xC0000000) : Look.NOTE_TEXT;
+        strong = !dark ? 0xDE000000 : glass ? Look.GLASS_TITLE : Look.NOTE_TITLE;
+        soft = n.colorized ? (dark ? 0xDDFFFFFF : 0xC0000000) : glass ? Look.GLASS_TEXT : Look.NOTE_TEXT;
         accent = n.colorized ? strong : n.color == 0 ? Look.CYAN : Contrast.readable(n.color, Look.under, 4f);
         if (n.icon != null) {
             n.icon = n.icon.mutate();
             Look.tint(n.icon, n.colorized ? strong : n.color == 0 ? soft : Contrast.readable(n.color, Look.under, 3f));
         }
         Look.tint(arrow, strong);
-        remoteFailed = false;
-        rebuild();
     }
 
     void setOpen(boolean v) {
@@ -132,7 +138,14 @@ class NoteCard extends ViewGroup {
 
     /** Lies on glass: draws no back of its own; a colour the app asked for becomes a film. */
     void setGlass(boolean on) {
+        boolean other = glass != on && note != null;
         glass = on;
+        if (other) {
+            if (remote != null) removeView(remote);
+            remote = null;              // its words are made readable anew
+            colours();
+            rebuild();
+        }
         invalidate();
     }
 
@@ -303,7 +316,7 @@ class NoteCard extends ViewGroup {
         });
         try {
             View v = r.apply(host.remoteContext(), f);
-            lighten(v);
+            lighten(v, glass ? 4.5f : 3, glass ? 4.5f : 7);
             f.addView(v);
             remote = f;
             shown = r;
@@ -314,15 +327,15 @@ class NoteCard extends ViewGroup {
         }
     }
 
-    /** Text without a colour of its own is written for a white card. */
-    private static void lighten(View v) {
+    /** Text without a colour of its own is written for a white card. least: what stands out less than that is made lighter until it stands out so much. */
+    private static void lighten(View v, float least, float so) {
         if (v.getBackground() != null) return;
         if (v instanceof TextView) {
             TextView t = (TextView) v;
             int c = t.getCurrentTextColor();
-            if (Contrast.ratio(c | 0xFF000000, Look.under) < 3) t.setTextColor(Contrast.readable(c, Look.under, 7));
+            if (Contrast.ratio(c | 0xFF000000, Look.under) < least) t.setTextColor(Contrast.readable(c, Look.under, so));
         } else if (v instanceof ViewGroup) {
-            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) lighten(((ViewGroup) v).getChildAt(i));
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) lighten(((ViewGroup) v).getChildAt(i), least, so);
         }
     }
 
@@ -436,7 +449,7 @@ class NoteCard extends ViewGroup {
         if (!glass) {
             c.drawRect(0, 0, w, getHeight(), back);
         } else if (note.colorized && note.color != 0) {
-            film.setColor(Look.alpha(back.getColor(), strong == Look.NOTE_TITLE ? .66f : 1));      // dark writing would drown on dark glass: such a row stays solid
+            film.setColor(Look.alpha(back.getColor(), dark ? .66f : 1));      // dark writing would drown on dark glass: such a row stays solid
             c.drawRect(0, 0, w, getHeight(), film);
         }
         if (isPressed()) c.drawRect(0, 0, w, getHeight(), press);
@@ -466,7 +479,7 @@ class NoteCard extends ViewGroup {
         if (note.large != null) drawLarge(c, w - pad - U.dp(LARGE), U.dp(LARGE_Y - LARGE / 2));
         if (note.progressMax > 0 || note.progressUnknown) {
             float h = U.dp(4), y = (pictureHeight > 0 ? pictureTop - U.dp(16) : textBottom - U.dp(TAIL)) - U.dp(1), right = w - pad - (note.large != null && !open ? U.dp(LARGE + 12) : 0);
-            bar.setColor(note.colorized ? 0x40FFFFFF : Look.TRACK);
+            bar.setColor(note.colorized ? 0x40FFFFFF : glass ? Look.GLASS_TRACK : Look.TRACK);
             c.drawRoundRect(pad, y, right, y + h, h / 2, h / 2, bar);
             bar.setColor(note.colorized ? strong : Look.YELLOW);
             if (note.progressUnknown) {

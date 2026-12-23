@@ -59,7 +59,7 @@ The app has no internet permission. Notification texts are only shown, never sto
 
 ## Code of others
 
-`Glass.java`, shader `LENS`: the distance to a rounded box, the direction of its edge, the curve of the lens and the light along the edge come from [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Copyright 2025 Kyant, Apache License 2.0 ([text](licences/AndroidLiquidGlass.txt), also inside the APK). Changed: one radius for all corners, an outline and a line inside it, more lights, the panel's darkness, neon light around the card.
+`Glass.java`, shader `LENS`: the distance to a rounded box, the direction of its edge, the curve of the lens and the light along the edge come from [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Copyright 2025 Kyant, Apache License 2.0 ([text](licences/AndroidLiquidGlass.txt), also inside the APK). Changed: one radius for all corners, light with a bright and a weaker side, an outline and a line inside it, gloss, neon light and a shadow around the pane, panes that flow into one another, a light that runs over them, and a film for the phone's live blur.
 
 ## Limits
 

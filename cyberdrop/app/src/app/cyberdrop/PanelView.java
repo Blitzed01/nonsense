@@ -1,5 +1,6 @@
 package app.cyberdrop;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -44,6 +45,7 @@ final class PanelView extends ViewGroup {
 
     private static final int IDLE = 0, OPEN = 1, FULL = 2, SCROLL = 3, DEAD = 4;
     private static final float LIST_GAP = 12.5f;       // 8T px between the card and the notifications
+    private static final float BORN = 2.1f, MELT = 150;       // so much stronger is the bent edge at first; over so many pixels of a screen 1440 wide the cards flow into one another
 
     private final Host host;
     private final HeadView head;
@@ -72,7 +74,7 @@ final class PanelView extends ViewGroup {
     private boolean onCard, onList, tap, moved;
     private VelocityTracker speed;
     // the first swipe, driven by the strip over the status bar
-    private boolean pulling, both;
+    private boolean pulling, both, swept;       // swept: the light has run over the cards since the panel was last away
     private float shadedAt;
 
     PanelView(Context c, Host host) {
@@ -118,12 +120,15 @@ final class PanelView extends ViewGroup {
         this.route = route;
         this.softness = softness;
         this.pour = on && pour && SemBlur.hasGradient();
-        if (on && glass == null) glass = new Glass(this::postInvalidateDelayed);
+        if (on && glass == null) glass = new Glass(this::again);
         if (on) {
-            glass.dim(dim);
             glass.soft(softness);
-            glass.made(route);
+            glass.made(route == Glass.PICTURE && softness == 0 ? Glass.CARDS : route);         // nothing soft wanted between the cards
+            glass.pours(pour);
+            glass.size(getHeight(), topEdge());
         }
+        setClipChildren(!on);           // the boxes are drawn here and glide on when the list is already shorter: their words go with them
+        head.setGlass(on);
         card.setGlass(on);
         list.setGlass(on);
         mirror.setGlass(on);
@@ -134,7 +139,7 @@ final class PanelView extends ViewGroup {
     }
 
     /** The colour a card has at its lightest; coloured texts and icons are chosen to be readable on it. */
-    int lightest() { return route == Glass.FLAT ? Look.PANEL : glass.lightest(); }
+    int lightest() { return route == Glass.FLAT ? Look.PANEL : Glass.lightest(); }
 
     /** Where the live blur lives: in this view's window, or in one of its own below it. */
     void setPane(View v) { frost = v; }
@@ -175,13 +180,12 @@ final class PanelView extends ViewGroup {
     }
 
     void setDim(float d) {
-        if (glass != null) glass.dim(d);
         dim = d;
         invalidate();
     }
 
-    /** How dark the open panel makes the screen, 0..1. */
-    float dim() { return dim; }
+    /** How dark the open panel makes the screen beside the cards, 0..1. On glass their shadow takes about a fifth more of the light there. */
+    float dim() { return route == Glass.FLAT ? dim : 1 - .8f * (1 - dim); }
 
     /** Heights of the phone's own bars, and the middle of the camera hole from the top, 0 for none. In pixels. */
     void setInsets(int statusBar, int navigation, float hole) {
@@ -269,6 +273,7 @@ final class PanelView extends ViewGroup {
         filling.stop();
         open = 1;
         full = whole ? 1 : 0;
+        swept = true;
         place();
         host.going(true);
     }
@@ -347,6 +352,7 @@ final class PanelView extends ViewGroup {
             shadedAt = edge;
             top.setShader(new LinearGradient(0, 0, 0, U.dp(126), 0xFF000000, 0, Shader.TileMode.CLAMP));
             bottom.setShader(new LinearGradient(0, b - t - U.dp(96), 0, b - t, 0, 0x55000000, Shader.TileMode.CLAMP));
+            if (glass != null) glass.size(b - t, edge);
         }
         scroll = U.clamp(scroll, 0, maxScroll());
         place();
@@ -371,15 +377,25 @@ final class PanelView extends ViewGroup {
         mirror.setAlpha(alone);
         mirror.setVisibility(alone > 0 ? VISIBLE : INVISIBLE);
         if (route == Glass.LIVE && softness > 0 && open > 0) soften(Math.round(softness * SemBlur.curve(open) * see));
+        if (open < .2f) swept = false;
+        else if (open > .62f && !swept) {
+            swept = true;
+            if (route != Glass.FLAT && ValueAnimator.areAnimatorsEnabled()) glass.sweep();
+        }
         invalidate();
     }
+
+    /** How black the screen behind is made. */
+    private float dark() { return Math.max(dim * (route == Glass.FLAT ? open : Glass.dusk(open)), cover) * (1 - alone); }
 
     @Override protected void onDraw(Canvas c) {
         float see = 1 - alone;
         int w = getWidth(), h = getHeight();
-        float dark = Math.max(dim * (route == Glass.FLAT ? open : Glass.dusk(open)), cover) * see;
-        if (route == Glass.PICTURE && softness > 0) glass.backdrop(c, w, h, open * see);
-        shade.setColor(Math.round(255 * dark) << 24);
+        if (route != Glass.FLAT) {
+            if (open > 0) panes(c, w, h, see);
+            return;
+        }
+        shade.setColor(Math.round(255 * dark()) << 24);
         c.drawRect(0, 0, w, h, shade);
         // the shadow below the black strip moves along with it
         top.setAlpha(Math.round(255 * see));
@@ -389,37 +405,90 @@ final class PanelView extends ViewGroup {
         c.restore();
         bottom.setAlpha(Math.round(255 * U.clamp01(open) * see));
         c.drawRect(0, h - U.dp(96), w, h, bottom);
-        if (route == Glass.FLAT || open <= 0) return;
-        float strip = head.getHeight() + head.getTranslationY(), radius = U.f(QsCard.RADIUS) + U.f(QsCard.LINE) / 2, listed = list.getAlpha();
-        float s = U.part(open, .35f, 1);
-        glass.begin(dark, strip, strip + U.dp(126), h - U.dp(96), h, see, s * s * (3 - 2 * s));
-        // the cards themselves draw only what stands on them
-        paper = c;
-        under = strip;
-        if (listed > 0) list.boxes(boxes);
+    }
+
+    /** On glass the panel draws all panes, from the top down so that each throws its shadow on the one above; the cards themselves draw only what stands on them. */
+    private void panes(Canvas c, int w, int h, float see) {
+        glass.begin(cover);
+        flow();
+        if (route == Glass.PICTURE && softness > 0) glass.backdrop(c, w, h, open * see);
+        glass.darken(c, w, h, dark(), U.clamp01(open) * see);
         float x = card.getLeft(), y = card.getTranslationY();
-        if (see > 0) {
-            glass.card(c, Glass.CARD, x, y, x + card.getWidth(), y + card.height(), radius, Look.CYAN, see);
-            card.discs(c, x, y, discs);
-        }
+        paper = c;
+        if (see > 0) glass.card(c, Glass.CARD, x, y, x + card.getWidth(), y + card.height(), U.f(QsCard.RADIUS), Look.CYAN, see);
+        if (list.getAlpha() > 0) list.boxes(boxes);
+        if (see > 0) card.discs(c, x, y, discs);
         if (alone > 0) glass.card(c, Glass.ROW, x, mirror.getTranslationY(), x + mirror.getWidth(), mirror.getTranslationY() + mirror.getHeight(), U.dp(8), 0, alone);
         paper = null;
     }
 
-    // onDraw makes nothing new: what it hands to the list and the card is made once
-    private Canvas paper;
-    private float under;
-    private final NoteList.Box boxes = this::box;
-    private final QsCard.Disc discs = this::disc;
-
-    private void box(RectF b, float a, boolean foot) {
-        float x = list.getLeft(), y = list.getTranslationY();
-        if (y + b.top < getHeight() && y + b.bottom > under) glass.card(paper, foot ? Glass.FOOT : Glass.CARD, x + b.left, y + b.top, x + b.right, y + b.bottom, foot ? U.dp(8) : U.f(QsCard.RADIUS) + U.f(QsCard.LINE) / 2, Look.CYAN, list.getAlpha() * a);
+    /** The glass wants another frame: the very next one, or one so many ms from now. */
+    private void again(long ms) {
+        if (ms > 0) postInvalidateDelayed(ms);
+        else postInvalidateOnAnimation();
     }
 
-    private void disc(float x, float y, float a) { glass.disc(paper, x, y, U.dp(TileView.DISC / 2), Glass.RING, (1 - alone) * a); }
+    /** While the panel opens its glass is alive: the edges bend strongly at first and settle, and the cards come as one sheet that parts on the last stretch. */
+    private void flow() {
+        if (open >= 1 || !ValueAnimator.areAnimatorsEnabled()) return;
+        float melt = MELT * (1 - U.smooth(U.part(open, .55f, .98f)));
+        pieces = 0;
+        if (melt > 1) {
+            sheet[pieces++] = card.getTranslationY();
+            sheet[pieces++] = card.getTranslationY() + card.height();
+            list.boxes(cards);
+        }
+        glass.flow(U.lerp(BORN, 1, Look.EASE.getInterpolation(U.clamp01(open))), melt, sheet, pieces);
+    }
+
+    private void piece(RectF b, float a, boolean foot, int cover, float share, float from, float to) {
+        float y = list.getTranslationY();
+        if (foot || pieces == sheet.length || sheet[pieces - 2] == y + b.top) return;           // several players lie in one card
+        sheet[pieces++] = y + b.top;
+        sheet[pieces++] = y + b.bottom;
+    }
+
+    // onDraw makes nothing new: what it hands to the list and the card is made once
+    private Canvas paper;
+    private final NoteList.Box boxes = this::box, cards = this::piece;
+    private final QsCard.Disc discs = this::disc;
+    private final float[] sheet = new float[40];        // upper and lower edge of every card, from the top down
+    private int pieces;
+
+    private void box(RectF b, float a, boolean foot, int cover, float share, float from, float to) {
+        float x = list.getLeft(), y = list.getTranslationY(), far = U.f(60);        // as far as a shadow reaches onto the screen
+        if (y + Math.max(b.top, from) > getHeight() + far || y + Math.min(b.bottom, to) < -far) return;
+        if (foot) {
+            glass.words(paper, x + b.left, y + b.top, x + b.right, y + b.bottom, list.getAlpha() * a);
+            return;
+        }
+        boolean part = from > b.top || to < b.bottom;           // one player among others: only its own part of the pane
+        if (part) {
+            paper.save();
+            paper.clipRect(0, from > b.top ? y + from : -far, getWidth(), to < b.bottom ? y + to : getHeight());
+        }
+        glass.card(paper, Glass.CARD, x + b.left, y + b.top, x + b.right, y + b.bottom, U.f(QsCard.RADIUS), Look.CYAN, list.getAlpha() * a, cover, share);
+        if (part) paper.restore();
+    }
+
+    private void disc(float x, float y, float there, float on, float a, float held, float touchX, float touchY) {
+        float r = U.dp(TileView.DISC / 2) * (1 + TileView.GROWS * held), see = (1 - alone) * a;
+        boolean below = on < 1 || held > 0;
+        // its ring goes while the lit look comes, and gets brighter under a finger
+        if (below) glass.disc(paper, x, y, r, Look.alpha(held > 0 ? Look.mix(Glass.RING, Glass.HELD, held) : Glass.RING, 1 - on), see * there, on, held, touchX, touchY);
+        if (on > 0) glass.lit(paper, x, y, r, see * on, held, !below);
+    }
+
+    /** On glass the cards that are scrolled up melt away below the clock, words and all. */
+    @Override protected boolean drawChild(Canvas c, View v, long time) {
+        if (v == head && route != Glass.FLAT && open > 0) glass.clear(c, getWidth(), head.getHeight() + head.getTranslationY(), dark(), U.clamp01(open) * (1 - alone), U.clamp01(scroll * (1 - full) / U.f(37.5f)) * (1 - alone));
+        return super.drawChild(c, v, time);
+    }
 
     // ---- touch
+
+    /** On glass everything answers the finger at once, except the messages: their list scrolls and says so itself. */
+    @Override public boolean shouldDelayChildPressedState() { return route == Glass.FLAT; }
 
     private void anchor(MotionEvent e) {
         downX = e.getX();

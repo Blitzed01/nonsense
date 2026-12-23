@@ -30,6 +30,8 @@ final class U {
     static float lerp(float a, float b, float t) { return a + (b - a) * t; }
     static float clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
     static float clamp01(float v) { return clamp(v, 0f, 1f); }
+    /** 0..1 with a soft beginning and end. */
+    static float smooth(float t) { return t * t * (3 - 2 * t); }
     /** Where v lies between a and b, as 0..1. */
     static float part(float v, float a, float b) { return clamp01((v - a) / (b - a)); }
 }
