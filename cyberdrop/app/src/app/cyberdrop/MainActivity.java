@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private LinearLayout page, setup;
     private TextView state;
-    private Ui.Toggle on;
+    private Ui.Toggle on, clear;
     private boolean working;
     private String drawn = "";
     private TextView made;
@@ -98,7 +98,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout g = Ui.card(page);
         Ui.title(g, R.string.glass);
-        Ui.toggle(g, R.string.glass_use, 0, Prefs.glassy(this), this::glass);
+        clear = Ui.toggle(g, R.string.glass_use, 0, Prefs.glassy(this), this::glass);
         g.addView(made = Ui.text(this, "", 13, Look.TEXT2, false));
         g.addView(Ui.button(this, getString(R.string.check), false, () -> startActivity(new Intent(this, GlassCheck.class))), Ui.wide(this, 12));
 
@@ -141,6 +141,8 @@ public final class MainActivity extends Activity {
     /** Off is version 1.0 again: solid cards, and nothing of the glass runs. */
     private void glass(boolean v) {
         Prefs.put(this, Prefs.GLASS, v ? 0 : Glass.FLAT + 1);
+        Prefs.put(this, Prefs.BROKE, false);
+        App.again(this);
         if (DropService.running != null) DropService.running.renew();
         check();
     }
@@ -154,7 +156,8 @@ public final class MainActivity extends Activity {
         boolean drop = DropService.running != null, notes = Setup.listens(this), writes = Setup.writes(this);
         int shell = Shell.state();
         state.setText(!Prefs.on(this) ? R.string.state_off : !drop || !notes || !writes ? R.string.state_missing : R.string.state_on);
-        made.setText(!Prefs.glassy(this) ? R.string.glass_off : drop ? DropService.running.way() : R.string.glass_waits);
+        clear.set(Prefs.glassy(this));          // after an error the app itself switches it off
+        made.setText(Prefs.broke(this) ? R.string.glass_broke : !Prefs.glassy(this) ? R.string.glass_off : drop ? DropService.running.way() : R.string.glass_waits);
         dark.accept(Prefs.dim(this, seeThrough()));
         String now = drop + "," + notes + "," + writes + "," + Setup.secure(this) + "," + Setup.awake(this) + "," + Setup.codes(this) + "," + shell + "," + working;
         if (now.equals(drawn)) return;

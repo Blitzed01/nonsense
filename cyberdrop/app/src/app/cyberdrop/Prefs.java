@@ -8,7 +8,7 @@ import java.util.List;
 
 /** What the owner chose. */
 final class Prefs {
-    static final String ON = "on", SIZE = "size", DIM = "dim", DIMMED = "dimmed", WHOLE = "whole", REPLACE = "replace", TILES = "tiles", GLASS = "glass", SOFT = "soft", POUR = "pour", MOVES = "moves", PANE = "pane", SKIPS = "skips";
+    static final String ON = "on", SIZE = "size", DIM = "dim", DIMMED = "dimmed", WHOLE = "whole", REPLACE = "replace", TILES = "tiles", GLASS = "glass", BROKE = "broke", SOFT = "soft", POUR = "pour", MOVES = "moves", PANE = "pane", SKIPS = "skips";
     static final int SIZE_MIN = 75, SIZE_MAX = 115;
     private static final int DARK = 62;
 
@@ -34,6 +34,8 @@ final class Prefs {
     static int glass(Context c) { return of(c).getInt(GLASS, 0); }
     /** Off: the solid cards of version 1.0, and nothing of the glass runs. */
     static boolean glassy(Context c) { return glass(c) != Glass.FLAT + 1; }
+    /** Not the owner switched the glass off but the app itself, after an error (App.flat). */
+    static boolean broke(Context c) { return of(c).getBoolean(BROKE, false) && !glassy(c); }
     /** Radius of the live blur in pixels of a screen 1440 wide. */
     static int soft(Context c) { return Math.max(0, Math.min(400, of(c).getInt(SOFT, Glass.BLUR))); }
     /** The live blur comes down with the finger instead of growing everywhere at once. */

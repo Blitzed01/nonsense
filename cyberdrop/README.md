@@ -67,4 +67,4 @@ The app has no internet permission. Notification texts are only shown, never sto
 - While the screen is shared or recorded, viewers see the whole panel in black, because it can show messages and one-time codes.
 - Shizuku stops when the phone restarts. The panel goes on working; airplane mode, mobile data, hotspot and a few more need it running again.
 - `targetSdkVersion` is 28 on purpose: newer targets may no longer switch Wi-Fi and Bluetooth directly or close the phone's own dropdown.
-- If the app fails three times within two minutes it switches itself off, and the phone's own dropdown is back.
+- After two errors within two minutes, or one crash inside the phone's graphics code, the app switches the glass off and the dropdown goes on with solid cards. The first page says so; the switch **Glass** tries it again. If the app fails three times within two minutes without glass, it switches itself off, and the phone's own dropdown is back.
