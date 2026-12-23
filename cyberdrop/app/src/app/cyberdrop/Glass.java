@@ -773,7 +773,7 @@ final class Glass {
     /**
      * Distance to the edge of a rounded box, and the direction straight out of it.
      * Distance, direction, the curve of the lens and the light along the edge after AndroidLiquidGlass, Copyright 2025 Kyant, Apache License 2.0;
-     * changed: one radius, light with a bright and a weaker side, outline, inner line, gloss, neon light and shadow, the film for a live blur.
+     * changed: one radius, light with a bright and a weaker side, outline, inner line, gloss, neon light and shadow, panes that flow together, a light that runs over them, the film for a live blur.
      * The licence: licences/AndroidLiquidGlass.txt.
      */
     private static final String SHAPE = """
