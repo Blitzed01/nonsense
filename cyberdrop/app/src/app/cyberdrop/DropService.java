@@ -93,6 +93,8 @@ public final class DropService extends AccessibilityService implements PanelView
     private boolean automatic, up;
     /** A picture of the panel has reached the screen since it was woken. Before that it takes no touch and replaces nothing. */
     private boolean drawn, awake, covering;
+    /** The panel's picture was asked for before the phone's own dropdown came: it shows the app, and is still good when that one has gone. */
+    private boolean clean;
     private long levelMine, quiet;
 
     // ---- start and end
@@ -437,6 +439,7 @@ public final class DropService extends AccessibilityService implements PanelView
                     }
                     // the phone gave the finger to its own dropdown: ours opens by itself, and theirs is sent away behind it
                     quiet = SystemClock.uptimeMillis() + 800;
+                    clean = shot != null && !shot.waits();
                     panel.cover(true);
                     panel.show(Prefs.whole(getContext()));
                     covering = true;
@@ -810,6 +813,7 @@ public final class DropService extends AccessibilityService implements PanelView
         Trail.add("shade: theirs opens, ours takes over");
         quiet = SystemClock.uptimeMillis() + 800;
         boolean open = awake && panel.isOpen();
+        clean = shot != null && !shot.waits();
         if (!open) hold();              // an open panel has the focus already
         wakePanel();
         panel.cover(true);
@@ -822,7 +826,7 @@ public final class DropService extends AccessibilityService implements PanelView
         if (!up) return;
         covering = false;
         panel.cover(false);
-        if (route == Glass.FLAT || !panel.isOpen()) return;
+        if (clean || route == Glass.FLAT || !panel.isOpen()) return;
         // only now is the app to be seen behind it: a new picture without the panel in it, or else none
         shot.drop();
         if (Prefs.skips(this)) shot.take(panel); else panel.setPicture(null);

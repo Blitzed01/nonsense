@@ -65,6 +65,7 @@ final class Shot {
     private final boolean able;
     private volatile int turn;
     private long asked;
+    private boolean waits;
     private int[] last;                         // the softest copy of the picture before; worker thread only
     private boolean told;                       // how long the first one took stands in the log; worker thread only
     /** How many ms the phone needed for the last picture of look(). */
@@ -91,14 +92,19 @@ final class Shot {
     void take(View own) {
         if (!able) return;
         int mine = ++turn;
+        waits = true;
         long wait = asked + GAP - SystemClock.uptimeMillis();
         if (asked != 0 && wait > 0) main.postDelayed(() -> { if (mine == turn) ask(mine, own); }, wait);
         else ask(mine, own);
     }
 
+    /** A picture is wanted, but the phone has not been asked for it yet: it will show the screen as it is then, not as it is now. */
+    boolean waits() { return waits; }
+
     /** The panel is closed, or the check left: nothing more is asked for, and whatever still arrives is thrown away. */
     void drop() {
         turn++;
+        waits = false;
         work.post(() -> last = null);
     }
 
@@ -112,6 +118,7 @@ final class Shot {
             return;
         }
         int mine = ++turn;                      // no other picture meanwhile, and nothing left out: here the panel has to be seen
+        waits = false;
         long wait = Math.max(asked == 0 ? 0 : asked + GAP - SystemClock.uptimeMillis(), left != null ? 50 : 0);
         putBack();
         if (wait > 0) {
@@ -165,6 +172,7 @@ final class Shot {
 
     private void shoot(int mine) {
         long t0 = asked = SystemClock.uptimeMillis();
+        waits = false;
         Runnable done = () -> { if (mine == turn) putBack(); };        // the mark of a newer picture is not this one's to take away; one that nobody wants any more goes by itself, see leaveOut()
         try {
             service.takeScreenshot(Display.DEFAULT_DISPLAY, work::post, new AccessibilityService.TakeScreenshotCallback() {
