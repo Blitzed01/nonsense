@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Cyber Dropdown</string>
-    <string name="service_about">Shows the Cyberpunk dropdown when you swipe down from the top of the screen, and switches things for you. For its glass it takes a picture of the screen when it opens. That picture is never stored and never leaves the phone.</string>
+    <string name="service_about">Shows the Cyberpunk dropdown when you swipe down from the top of the screen, and switches things for you. For its glass it takes pictures of the screen when it opens and while it is open. They are never stored and never leave the phone.</string>
     <!-- the panel -->
     <string name="brightness">Brightness</string>
     <string name="edit_tiles">Edit tiles</string>

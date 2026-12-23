@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Asks for windows only: no typed text, no key presses, no gestures. Pictures of the screen are only for the glass: taken when the panel opens, never stored. -->
+<!-- Asks for windows only: no typed text, no key presses, no gestures. Pictures of the screen are only for the glass: taken when the panel opens and while it is open, never stored. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowsChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"

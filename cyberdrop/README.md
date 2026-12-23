@@ -32,7 +32,7 @@ With the switch **Glass** on the first page the cards are see-through: the scree
 | Way | When |
 | --- | --- |
 | The phone's live blur | One UI lets an app use it. The phone blurs the screen itself, so what moves behind the glass should go on moving; whether it does over a live wallpaper is one of the questions of the check. |
-| A still picture | There is no live blur, battery saver or a Galaxy theme switches it off, or everything behind it stands still in it. The app takes a picture of the screen when the finger comes down and softens it itself; while something moves behind the panel, a newer one takes its place once a second. |
+| A still picture | There is no live blur, battery saver or a Galaxy theme switches it off, or everything behind it stands still in it. The app takes a picture of the screen when the finger comes down and softens it itself; while something moves behind the panel, a newer one takes its place once a second, as soon as the check below has seen that the phone leaves the panel itself out of such a picture. |
 | Solid cards | The phone's setting "Reduce transparency and blur" is on, or there is no live blur and the app may not look at the screen either. |
 
 The pictures exist only in memory and are gone when the panel closes.
