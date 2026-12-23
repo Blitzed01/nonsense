@@ -50,7 +50,9 @@ final class Trial {
     private final Page page;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Shot.Pics first, last;
+    private View strip;
     private Runnable unhang;
+    private volatile int answer = -1;
     private final Runnable late = () -> leave(true);
 
     Trial(Context c, WindowManager w, Maker m, Shot shot, Page page) {
@@ -166,7 +168,8 @@ final class Trial {
         p.setFitInsetsTypes(0);
         p.windowAnimations = 0;
         p.setTitle("Glass check strip");
-        View v = new View(way == Findings.HUNG ? s : a.getApplicationContext());
+        View v = strip = new View(way == Findings.HUNG ? s : a.getApplicationContext());
+        answer = -1;
         try {
             if (way == Findings.HUNG) hang(a, s, v, p);
             else over(a, v, p, way == Findings.RIGHT);
@@ -178,6 +181,9 @@ final class Trial {
         v.post(() -> SemBlur.put(v, Math.round(BLUR * scale), 1f, bar / (float) h, 180, false));
         return null;
     }
+
+    /** What the phone said to hanging it on: 0 is good, everything above is a refusal, -1 nothing yet. */
+    int answer() { return answer; }
 
     /** Hung onto the page's own window, as it would be onto an app's: below the phone's bar, and it moves along with the app. */
     private void hang(Activity a, android.accessibilityservice.AccessibilityService s, View v, LayoutParams p) {
@@ -197,18 +203,22 @@ final class Trial {
             k.release();
             host.release();
         };
-        s.attachAccessibilityOverlayToWindow(id, c, Runnable::run, code -> Trail.add("glass check: strip hung on, answer " + code + " (0 is good)"));
+        s.attachAccessibilityOverlayToWindow(id, c, Runnable::run, code -> {
+            Trail.add("glass check: strip hung on, answer " + code + " (0 is good)");
+            answer = code;
+        });
         try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
             t.setLayer(c, 1).setVisibility(c, true).apply();
         }
     }
 
-    /** A window of its own. The new right puts it below the icons of the phone's bar; a plain one lies there too, but Android makes one that lets touches through paler. */
+    /**
+     * A window of its own. The new right puts it below the icons of the phone's bar; a plain one lies there too, but Android makes it paler (80 %), because it lets
+     * touches through. Over other apps it would have to do that as well, so the owner judges it as pale as it would be.
+     */
     private void over(Activity a, View v, LayoutParams p, boolean right) {
         WindowManager w = a.getApplicationContext().getSystemService(WindowManager.class);
         if (right) p.setSystemApplicationOverlay(true);
-        // up there the app's own strip lies above it and takes the finger anyway
-        else p.flags &= ~LayoutParams.FLAG_NOT_TOUCHABLE;
         w.addView(v, p);
         unhang = () -> w.removeViewImmediate(v);
     }
@@ -223,14 +233,29 @@ final class Trial {
     /** The dropdown opens, or the service ends. */
     void interrupt() { leave(false); }
 
-    /** Takes away everything that is there, at once. */
+    /** Hides everything that is there, at once, and takes it away as soon as nothing of it is to be seen: the blur of a window that just vanishes might stay behind. */
     void close() {
         main.removeCallbacksAndMessages(null);
-        for (Box b : all) remove(() -> windows.removeViewImmediate(b));
-        all.clear();
+        List<Box> old = new ArrayList<>(all);
+        View s = strip;
         Runnable u = unhang;
+        all.clear();
+        strip = null;
         unhang = null;
-        if (u != null) remove(u);
+        if (old.isEmpty() && u == null) return;
+        for (Box b : old) {
+            b.soften(1);
+            b.setVisibility(View.INVISIBLE);
+        }
+        if (s != null) {
+            SemBlur.put(s, 1);
+            s.setVisibility(View.INVISIBLE);
+        }
+        // a handler of its own: the next close() empties the other one
+        new Handler(Looper.getMainLooper()).post(() -> {
+            for (Box b : old) remove(() -> windows.removeViewImmediate(b));
+            if (u != null) remove(u);
+        });
     }
 
     private static void remove(Runnable r) {

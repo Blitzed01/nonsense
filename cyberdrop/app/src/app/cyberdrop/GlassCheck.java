@@ -42,6 +42,7 @@ import java.util.function.Consumer;
 public final class GlassCheck extends Activity implements Trial.Page {
     private static final int START = 1, MEASURE = 2, BOXES = 3, STRIP = 4, HOME = 5, RESULT = 6;
     private static final int LONGEST = 45000;           // ms for all the measuring; what is not done by then is left out
+    private static final int GONE = 100;                // ms until windows that were just taken away are out of every picture
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private LinearLayout sheet, answers;
@@ -60,7 +61,6 @@ public final class GlassCheck extends Activity implements Trial.Page {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setDecorFitsSystemWindows(false);
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -99,12 +99,12 @@ public final class GlassCheck extends Activity implements Trial.Page {
         giveBack(getApplicationContext());              // should the last check have ended before it could
     }
 
-    /** The words below the picture, always equally high so that nothing moves; or a page of their own. */
+    /** The words below the picture, always equally high so that nothing moves, and higher with larger letters; or a page of their own. */
     private void fit() {
         boolean picture = stage.getVisibility() == View.VISIBLE;
         sheet.setPadding(Ui.dp(this, 20), Ui.dp(this, 6) + (picture ? 0 : bar), Ui.dp(this, 20), Ui.dp(this, 16) + low);
         LinearLayout.LayoutParams p = (LinearLayout.LayoutParams) sheet.getLayoutParams();
-        p.height = picture ? Ui.dp(this, 236) + low : ViewGroup.LayoutParams.MATCH_PARENT;
+        p.height = picture ? Ui.dp(this, Math.round(236 * Math.max(1, getResources().getConfiguration().fontScale))) + low : ViewGroup.LayoutParams.MATCH_PARENT;
         sheet.setLayoutParams(p);
     }
 
@@ -140,14 +140,16 @@ public final class GlassCheck extends Activity implements Trial.Page {
 
     private String state() {
         DropService d = DropService.running;
-        return (d == null ? "-" : System.identityHashCode(d)) + "," + lack();
+        return (d == null ? "-" : System.identityHashCode(d)) + "," + lack() + (step == START ? "," + SemBlur.theme(this) : "");
     }
 
-    /** Ends what is going on in this step and takes all windows away. */
+    /** Ends what is going on in this step and takes all windows away. Without them nothing moves any more, and the screen may go off. */
     private void stop() {
         turn++;
         jobs.clear();
         stage.taps = null;
+        stage.moves = false;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (trial == null) return;
         trial = null;
         if (DropService.running == service) service.checked();
@@ -158,15 +160,29 @@ public final class GlassCheck extends Activity implements Trial.Page {
             stop();
             giveBack(getApplicationContext());
         }
+        if (to == STRIP && !blurs()) to = HOME;                 // there would be nothing to be seen of any strip
         step = to;
         part = 0;
         Findings.step(this, to);
         show();
     }
 
+    /** The phone draws its live blur right now, as far as anybody knows; whether that stands still does not matter for a strip. */
+    private boolean blurs() {
+        String off = SemBlur.off(this);
+        return off == null || SemBlur.FROZE.equals(off);
+    }
+
+    private void start() {
+        Findings.begin(this);
+        App.again(this);                        // an old error must not end the check
+        // set like that the phone draws no blur at all, and the owner wants no soft picture either: there is nothing to find out
+        go(SemBlur.REDUCED.equals(SemBlur.off(this)) ? RESULT : MEASURE);
+    }
+
     private void skip() {
-        if (step == START) Findings.begin(this);
-        if (step == HOME && part == 1) ask(2);
+        if (step == START) start();
+        else if (step == HOME && part == 1) ask(2);
         else {
             if (step == HOME) Findings.trip(this, false);
             go(Math.min(RESULT, step + 1));
@@ -183,7 +199,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
         stage.boxes = step == MEASURE || step == BOXES;
         fit();
         count.setText(getString(R.string.check_step, step));
-        skip.setVisibility(step == RESULT ? View.INVISIBLE : View.VISIBLE);
+        skip.setVisibility(step == RESULT || step == START && lack() == 0 ? View.INVISIBLE : View.VISIBLE);
         if (step < RESULT && lacks()) return;
         // the stage has its place only after the next layout
         int mine = turn;
@@ -196,11 +212,14 @@ public final class GlassCheck extends Activity implements Trial.Page {
             service = DropService.running;
             trial = service == null ? null : service.check(this);
             if (trial == null) return;          // gone this very moment: look() sees it
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);      // these three steps end by themselves, so not for ever
+            stage.moves = true;
+            stage.invalidate();
         }
         switch (step) {
             case START:
-                say(R.string.check_start, null);
-                answer(R.string.check_go, true, this::skip);
+                say(R.string.check_start, SemBlur.theme(this).isEmpty() ? null : getString(R.string.check_theme));
+                answer(R.string.check_go, true, this::start);
                 break;
             case MEASURE:
                 measure();
@@ -257,7 +276,10 @@ public final class GlassCheck extends Activity implements Trial.Page {
         DropService d = DropService.running;
         if (!Prefs.on(this)) return R.string.check_off;
         if (d == null) return Setup.away(this) ? R.string.check_wait : R.string.check_service;
-        return step == START && !d.pictures() ? Setup.secure(this) && !repaired ? R.string.check_blind : R.string.check_blind_hand : 0;
+        if (step != START) return 0;
+        if (SemBlur.REDUCED.equals(SemBlur.off(this))) return R.string.check_reduced;
+        if (!d.pictures()) return Setup.secure(this) && !repaired ? R.string.check_blind : R.string.check_blind_hand;
+        return SemBlur.saving(this) ? R.string.check_saver : 0;
     }
 
     private boolean repaired;               // that did not help: then by hand
@@ -273,7 +295,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
         });
         else if (s != R.string.check_wait) answer(R.string.check_open, true, () -> {
             try {
-                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                startActivity(new Intent(s == R.string.check_saver ? Settings.ACTION_BATTERY_SAVER_SETTINGS : Settings.ACTION_ACCESSIBILITY_SETTINGS));
             } catch (ActivityNotFoundException e) { /* no such page: then there is nothing to be done here */ }
         });
         return true;
@@ -368,11 +390,13 @@ public final class GlassCheck extends Activity implements Trial.Page {
         }
         Bitmap[] was = {null};
         float[] page = {0}, along = new float[n];
+        boolean[] any = {false};                // one of the boxes with the live blur is soft
         if (!service.pictures()) {
             unseen("the service may not take pictures", q);
             return;
         }
         // the page without anything over it; its picture is also the still background of boxes 6 and 7
+        jobs.add(() -> pause(GONE));
         jobs.add(() -> {
             trial.shot.take(null);
             until(trial::hasPicture, 1600);
@@ -408,13 +432,30 @@ public final class GlassCheck extends Activity implements Trial.Page {
             }
             was[0] = null;
             int[] found = new int[n];
-            note("bare", String.valueOf(Math.round(page[0])));
+            boolean[] black = new boolean[n];
+            boolean still6 = trial.hasPicture(), stands = page[0] > 10;
             for (int i = 0; i < n; i++) {
-                boolean black = bright[i] < Trial.CLEAR[i] * .4f;          // no stripes to be seen there either, but that is no glass
-                found[i] = black ? Proof.SHARP : i == 5 && !trial.hasPicture() ? Proof.UNKNOWN : left[i] < Trial.CLEAR[i] * .35f ? Proof.SOFT : left[i] > Trial.CLEAR[i] * .65f ? Proof.SHARP : Proof.UNKNOWN;
-                note("box" + (i + 1), Math.round(100 * left[i]) + "/" + Math.round(100 * bright[i]) + "/" + Math.round(along[i]) + (black ? " BLACK" : found[i] == Proof.SOFT ? " soft" : found[i] == Proof.SHARP ? " SHARP" : " unsure"));
+                // no stripes to be seen there either, but that is no glass. A card shines a little by itself, so it is compared with the one that has the still picture behind it
+                black[i] = bright[i] < (i != 2 && i != 6 ? Trial.CLEAR[i] * .4f : still6 ? bright[5] * .65f : .4f);
+                found[i] = black[i] ? Proof.SHARP : i == 5 && !still6 ? Proof.UNKNOWN : left[i] < Trial.CLEAR[i] * .35f ? Proof.SOFT : left[i] > Trial.CLEAR[i] * .65f ? Proof.SHARP : Proof.UNKNOWN;
+                if (i == 3 || i == 4 || i == 5 || found[i] != Proof.SOFT) continue;
+                any[0] = true;
+                stands &= along[i] < 1;         // the page moves by dozens, the softest moving blur still by five
             }
-            Findings.use(this, Findings.blur(found, null));
+            stands &= any[0];
+            note("bare", String.valueOf(Math.round(page[0])));
+            note("frozen", stands ? "yes" : "no");
+            for (int i = 0; i < n; i++) note("box" + (i + 1), Math.round(100 * left[i]) + "/" + Math.round(100 * bright[i]) + "/" + Math.round(along[i])
+                    + (black[i] ? " BLACK" : found[i] == Proof.SOFT ? stands && i != 3 && i != 4 && i != 5 ? " FROZEN" : " soft" : found[i] == Proof.SHARP ? " SHARP" : " unsure"));
+            if (still6 && found[5] != Proof.SOFT) {             // that one is soft on every phone: these pictures say nothing about our windows
+                Prefs.put(this, Prefs.BLIND, true);
+                unseen("the boxes are not in the service's pictures", q);
+                return;
+            }
+            int seen = Findings.blur(found, null);
+            Findings.measured(this, seen, found[1] == Proof.SOFT);
+            // the owner has seen a blur before that no picture showed: then only he can say that it is gone
+            if (seen != Findings.NONE || !Prefs.blind(this)) Findings.use(this, seen);
             next();
         });
         // up and down: does the phone's radius soften as much as Android's own does?
@@ -459,7 +500,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
                 }
             }));
             jobs.add(() -> {
-                if (worst[0] >= 0) note("hide" + way, (worst[0] > .8f ? "clean" : worst[1] < .5f ? "BLACK at box " + Math.round(worst[2]) : "LEFT OVER at box " + Math.round(worst[2])) + ", detail " + Math.round(100 * worst[0]) + " %, light " + Math.round(100 * worst[1]) + " %");
+                if (worst[0] >= 0) note("hide" + way, (worst[0] > .8f ? any[0] ? "clean" : "no blur, so nothing to see" : worst[1] < .5f ? "BLACK at box " + Math.round(worst[2]) : "LEFT OVER at box " + Math.round(worst[2])) + ", detail " + Math.round(100 * worst[0]) + " %, light " + Math.round(100 * worst[1]) + " %");
                 trial.full();
                 pause(450);
             });
@@ -507,7 +548,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
 
     private String count() {
         return "dumpsys gfxinfo " + getPackageName() + " | grep -E 'Total frames|Janky frames:|50th|90th|95th|99th'; dumpsys SurfaceFlinger --timestats -dump -maxlayers 0"
-                + " | grep -E 'totalFrames|missedFrames|clientCompositionFrames|averageFrameDuration|averageRenderEngineTiming'; dumpsys SurfaceFlinger --timestats -disable -clear";
+                + " | grep -E 'totalFrames|missedFrames|clientCompositionFrames|averageFrameDuration|averageRenderEngineTiming'; " + STOP;
     }
 
     /** How long the app's own pictures take while all boxes grow and shrink, and how long the phone needs to put everything together: that is where its blur is made. The phone counts itself, Shizuku reads it. */
@@ -518,14 +559,18 @@ public final class GlassCheck extends Activity implements Trial.Page {
             return;
         }
         int mine = turn;
+        Context c = getApplicationContext();
         Shell.later(() -> {
-            Shell.sh(reset(), 5);
+            Findings.counts(c, true);
+            Shell.Result keeps = Shell.sh(reset() + "; getprop ro.surface_flinger.enable_layer_caching", 5);
             main.post(() -> { if (mine == turn && trial != null) trial.pull(); });
             SystemClock.sleep(4500);
             Shell.Result r = Shell.sh(count(), 6);
+            Findings.counts(c, r == null);          // that command ended it
             main.post(() -> {
                 if (mine != turn) return;
                 note("frames", r == null ? "Shizuku did not answer" : Findings.frames(r.out));
+                if (keeps != null) note("caching", keeps.out.contains("true") ? "yes" : keeps.out.contains("false") ? "no" : "not set");
                 next();
             });
         });
@@ -535,7 +580,9 @@ public final class GlassCheck extends Activity implements Trial.Page {
 
     private void tap() {
         java.util.Arrays.fill(ticked, false);
+        for (String k : new String[] {"tapped", "two", "three"}) note(k, null);
         say(R.string.check_tap, null);
+        jobs.add(() -> pause(GONE));
         if (service.pictures()) jobs.add(() -> {
             trial.shot.take(null);
             until(trial::hasPicture, 1600);
@@ -572,8 +619,24 @@ public final class GlassCheck extends Activity implements Trial.Page {
 
     private void decide(String s) {
         note("tapped", s);
-        Findings.use(this, Findings.blur(null, s));
-        go(STRIP);
+        weigh();
+    }
+
+    /** The dropdown is made as his eyes and the pictures both say. Where only one of the two sees a blur, he is asked about just that box. */
+    private void weigh() {
+        int w = Findings.weigh(this);
+        if (w != Findings.ASK_2 && w != Findings.ASK_3) {
+            Findings.use(this, w);
+            go(STRIP);
+            return;
+        }
+        String key = w == Findings.ASK_2 ? "two" : "three";
+        stage.taps = null;
+        say(getString(R.string.check_box, w == Findings.ASK_2 ? 2 : 3), null);
+        for (String s : new String[] {"yes", "no"}) answer(s.equals("yes") ? R.string.check_yes : R.string.check_no, false, () -> {
+            note(key, s);
+            weigh();
+        });
     }
 
     // ---- step 4: the strip over the status bar, one way after the other
@@ -582,6 +645,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
 
     private void strip() {
         say(R.string.check_line, getString(R.string.check_top, 1));
+        jobs.add(() -> pause(GONE));
         jobs.add(() -> { if (service.pictures()) picture(b -> edges(b, before)); else next(); });
         jobs.add(() -> way(Findings.HUNG));
         next();
@@ -602,19 +666,34 @@ public final class GlassCheck extends Activity implements Trial.Page {
         if (i > Findings.HUNG && !allowed(i)) return;
         String wrong = trial.strip(this, service, i, bar, stage.scale());
         if (wrong != null) {
-            note("strip" + i, "failed, " + wrong);
-            way(i + 1);
+            failed(i, wrong);
             return;
         }
+        jobs.clear();
+        if (i == Findings.HUNG) jobs.add(() -> until(() -> trial.answer() >= 0, 800));          // the phone says a moment later whether it really hangs there
+        jobs.add(() -> judge(i));
+        next();
+    }
+
+    private void failed(int i, String why) {
+        note("strip" + i, "failed, " + why);
+        way(i + 1);
+    }
+
+    private void judge(int i) {
+        if (i == Findings.HUNG && trial.answer() > 0) {
+            failed(i, "the phone refused it, answer " + trial.answer());
+            return;
+        }
+        String shown = "shown, " + (i == Findings.HUNG ? "the phone's answer " + (trial.answer() < 0 ? "did not come" : trial.answer()) : "the right: " + right[i]);
         say(R.string.check_line, getString(R.string.check_top, i));
         answer(R.string.check_yes, false, () -> line(i, "yes"));
         answer(R.string.check_no, false, () -> line(i, "no"));
-        note("strip" + i, "shown");
+        note("strip" + i, shown);
         after[0] = -1;
-        jobs.clear();
         jobs.add(() -> pause(800));
         jobs.add(() -> { if (service.pictures()) picture(b -> edges(b, after)); else next(); });
-        jobs.add(() -> { if (before[0] > 1 && after[0] >= 0) note("strip" + i, "shown, of the line " + percent(after[0], before[0]) + " % left, of the clock " + percent(after[1], before[1]) + " %"); });
+        jobs.add(() -> { if (before[0] > 1 && after[0] >= 0) note("strip" + i, shown + ", of the line " + percent(after[0], before[0]) + " % left, of the clock " + percent(after[1], before[1]) + " %"); });
         next();
     }
 
@@ -631,12 +710,18 @@ public final class GlassCheck extends Activity implements Trial.Page {
         way(i + 1);
     }
 
+    /** What the phone says about the right each strip needs; for the report. */
+    private final String[] right = {"", "", "no answer", "no answer"};
+
     /** The right for a window over other apps. Shizuku lends it for these two ways; without Shizuku they are left out, nobody has to go looking for a setting. False: not now. */
     private boolean allowed(int i) {
         if (Findings.lent(this) && !giving) return true;
         if (!Shell.ready()) {
-            if (i == Findings.PLAIN && Settings.canDrawOverlays(this)) return true;
-            note("strip" + i, "not looked at, no Shizuku for the right");
+            if (i == Findings.PLAIN && Settings.canDrawOverlays(this)) {
+                right[i] = "the owner's own";
+                return true;
+            }
+            note("strip" + i, NO_SHIZUKU);
             way(i + 1);
             return false;
         }
@@ -652,26 +737,42 @@ public final class GlassCheck extends Activity implements Trial.Page {
             way(i);
         };
         Shell.later(() -> {
-            Shell.Result r = Shell.sh("cmd appops set " + p + " SYSTEM_ALERT_WINDOW allow; cmd appops set --uid " + p + " SYSTEM_APPLICATION_OVERLAY allow", 5);
-            if (r != null && r.code != 0) Trail.add("glass check: the new right, " + r.out.trim());
+            synchronized (Findings.class) {         // never at the same time as giveBack(), which may still be waiting for Shizuku too
+                if (!giving && Findings.lent(this)) {
+                    Shell.Result r = Shell.sh("cmd appops set " + p + " SYSTEM_ALERT_WINDOW allow; cmd appops set --uid " + p + " SYSTEM_APPLICATION_OVERLAY allow", 5);
+                    if (r != null && r.code != 0) Trail.add("glass check: the new right, " + r.out.trim());
+                    r = Shell.sh("cmd appops get " + p + " SYSTEM_APPLICATION_OVERLAY; " + "cmd appops get " + p + " SYSTEM_ALERT_WINDOW", 5);
+                    if (r != null) {
+                        right[Findings.RIGHT] = Findings.right(r.out, "SYSTEM_APPLICATION_OVERLAY");
+                        right[Findings.PLAIN] = Findings.right(r.out, "SYSTEM_ALERT_WINDOW");
+                    }
+                }
+            }
             main.post(on);
         });
         main.postDelayed(on, 6000);             // should Shizuku hang
         return false;
     }
 
+    private static final String NO_SHIZUKU = "not looked at, no Shizuku for the right", STOP = "dumpsys SurfaceFlinger --timestats -disable -clear";
     private static volatile boolean giving;
 
-    /** Takes the lent right away again. Should this process end or Shizuku be gone meanwhile, it is done the next time the app is opened. */
+    /** Takes the lent right away again, and ends the phone's counting when nobody waits for the numbers any more. Should this process end or Shizuku be gone meanwhile, it is done as soon as the app is open and Shizuku there. */
     static void giveBack(Context c) {
-        if (!Findings.lent(c) || giving || !Shell.ready()) return;
+        boolean lent = Findings.lent(c), counts = Findings.counts(c) && !Findings.trip(c);
+        if (!lent && !counts || giving || !Shell.ready()) return;
         giving = true;
         String p = c.getPackageName();
         Shell.later(() -> {
-            if (!giving) return;                // needed again already
-            Shell.Result r = Shell.sh("cmd appops set " + p + " SYSTEM_ALERT_WINDOW default; cmd appops set --uid " + p + " SYSTEM_APPLICATION_OVERLAY default", 5);
-            if (r != null && giving) Findings.lent(c, false);
-            giving = false;
+            synchronized (Findings.class) {
+                if (!giving) return;                // needed again already
+                Shell.Result r = Shell.sh((lent ? "cmd appops set " + p + " SYSTEM_ALERT_WINDOW default; cmd appops set --uid " + p + " SYSTEM_APPLICATION_OVERLAY default" : "") + (lent && counts ? "; " : "") + (counts ? STOP : ""), 5);
+                if (r != null && giving) {
+                    if (lent) Findings.lent(c, false);
+                    if (counts) Findings.counts(c, false);
+                }
+                giving = false;
+            }
         });
     }
 
@@ -689,7 +790,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
             say(R.string.check_behind, null);
             clear(false);
             int[] text = {R.string.check_behind_moves, R.string.check_behind_still, R.string.check_behind_no_glass, R.string.check_behind_none};
-            String[] key = {"moves along", "stands still", "no glass at all", "never moves"};
+            String[] key = {"moves along", "stands still", "not blurred", "never moves"};
             for (int i = 0; i < text.length; i++) {
                 String k = key[i];
                 answer(text[i], false, () -> behind(k));
@@ -700,24 +801,34 @@ public final class GlassCheck extends Activity implements Trial.Page {
             clear(false);
             int[] text = {R.string.check_flashed, R.string.check_jumped, R.string.check_stayed};
             answer(R.string.check_nothing, false, () -> after("nothing"));
-            for (int i = 0; i < text.length; i++) choice(i, text[i]);
-            answer(R.string.done, true, () -> after(null));
+            TextView[] done = {null};
+            for (int i = 0; i < text.length; i++) choice(i, text[i], done);
+            done[0] = answer(R.string.done, true, () -> after(null));
+            done[0].setVisibility(View.INVISIBLE);          // not before something is chosen
         }
     }
 
-    private void choice(int i, int text) {
+    private void choice(int i, int text, TextView[] done) {
         TextView[] t = {null};
         t[0] = answer(text, false, () -> {
             seen[i] = !seen[i];
             t[0].setText((seen[i] ? "\u2713  " : "") + getString(text));
             t[0].setTextColor(seen[i] ? Look.YELLOW : Look.CYAN);
+            done[0].setVisibility(seen[0] || seen[1] || seen[2] ? View.VISIBLE : View.INVISIBLE);
         });
     }
 
     private void behind(String s) {
         note("background", s);
-        // the owner sees no glass although the phone says it draws it: from now on a picture takes its place
-        if (s.startsWith("no glass") && String.valueOf(Glass.LIVE).equals(Findings.get(this, "tripWay"))) Findings.use(this, Findings.NONE);
+        if (String.valueOf(Glass.LIVE).equals(Findings.get(this, "tripWay"))) {
+            // the owner sees no blur although the phone says it draws one: from now on a picture takes its place
+            if (s.startsWith("not")) Findings.use(this, Findings.NONE);
+            // in the pictures it stood still, but he has seen it move. That it stands still counts only when it did so in the pictures too: the background itself may have paused
+            if (s.startsWith("moves") && Findings.frozen(this)) {
+                note("frozen", "no");
+                Proof.note(this, Proof.SOFT);
+            }
+        }
         ask(2);
     }
 
@@ -727,7 +838,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
             String[] key = {"flashed", "jumped", "stayed behind"};
             StringBuilder b = new StringBuilder();
             for (int i = 0; i < key.length; i++) if (seen[i]) b.append(b.length() == 0 ? "" : ", ").append(key[i]);
-            if (b.length() == 0) return;            // Done without a choice: nothing to note yet
+            if (b.length() == 0) return;
             s = b.toString();
         }
         note("seen", s);
@@ -742,7 +853,15 @@ public final class GlassCheck extends Activity implements Trial.Page {
         d.renew();                              // glass even if it is switched off, and made as the check has found it to be right
         if (Shell.ready()) {
             String r = reset();
-            Shell.later(() -> Shell.sh(r, 5));
+            Context c = getApplicationContext();
+            Shell.later(() -> {
+                synchronized (Findings.class) {
+                    if (!Findings.trip(c)) return;          // back already
+                    Findings.counts(c, true);
+                    Shell.sh(r, 5);
+                }
+            });
+            new Handler(Looper.getMainLooper()).postDelayed(() -> giveBack(c), 11 * 60000L);       // should nobody come back
         }
         try {
             startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -765,8 +884,12 @@ public final class GlassCheck extends Activity implements Trial.Page {
         String s = count();
         Context c = getApplicationContext();
         Shell.later(() -> {
-            Shell.Result r = Shell.sh(s, 6);
-            if (r != null) Findings.put(c, "tripFrames", Findings.frames(r.out));
+            synchronized (Findings.class) {
+                Shell.Result r = Shell.sh(s, 6);
+                if (r == null) return;
+                Findings.counts(c, false);
+                Findings.put(c, "tripFrames", Findings.frames(r.out));
+            }
         });
     }
 
@@ -788,12 +911,16 @@ public final class GlassCheck extends Activity implements Trial.Page {
     private String way(DropService d) {
         if (d == null) return getString(R.string.check_way_none);
         if (!Prefs.glassy(this)) return getString(R.string.check_way_off);
-        int r = d.route();
-        return getString(r == Glass.LIVE ? Prefs.pane(this) ? R.string.check_way_below : R.string.check_way_live : r == Glass.FLAT ? d.way() == R.string.glass_reduced ? R.string.check_way_reduced : R.string.check_way_flat
-                : d.way() == R.string.glass_saver ? R.string.check_way_saver : R.string.check_way_picture);
+        int r = d.route(), w = d.way();
+        return getString(r == Glass.LIVE ? Proof.known(this) == Proof.UNKNOWN ? R.string.check_way_guess : R.string.check_way_live : r == Glass.FLAT ? w == R.string.glass_reduced ? R.string.check_way_reduced : R.string.check_way_flat
+                : w == R.string.glass_saver ? R.string.check_way_saver : w == R.string.glass_themed ? R.string.check_way_themed : w == R.string.glass_frozen ? R.string.check_way_frozen : R.string.check_way_picture);
     }
 
-    private String strip(int best) { return getString(best < 0 ? R.string.check_strip_open : best == 0 ? R.string.check_strip_no : best == Findings.HUNG ? R.string.check_strip_hung : R.string.check_strip_own); }
+    private String strip(int best) {
+        if (best > 0) return getString(R.string.check_strip_yes);
+        if (best == 0) return getString(R.string.check_strip_no);
+        return getString(!blurs() ? R.string.check_strip_blur : NO_SHIZUKU.equals(Findings.get(this, "strip" + Findings.RIGHT)) ? R.string.check_strip_shizuku : R.string.check_strip_open);
+    }
 
     private void copy() {
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("report", report()));
@@ -807,15 +934,23 @@ public final class GlassCheck extends Activity implements Trial.Page {
         try {
             v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* never */ }
-        String off = SemBlur.off(this);
-        String facts = "version " + v + ", took " + Findings.seconds(this) + " s; screen " + getWindow().getDecorView().getWidth() + "x" + getWindow().getDecorView().getHeight() + ", bar " + bar + ", " + getResources().getConfiguration().densityDpi + " dpi"
-                + "\nservice " + (d != null ? "on" : "OFF") + ", pictures " + (d != null && d.pictures() ? "allowed" : "NOT allowed") + ", Shizuku " + (Shell.ready() ? "ready" : "not ready") + ", own settings right " + (Setup.secure(this) ? "yes" : "no")
-                + "\nbattery saver " + (SemBlur.saving(this) ? "ON" : "off") + ", theme " + (SemBlur.theme(this).isEmpty() ? "none" : "YES") + ", less transparency " + (SemBlur.REDUCED.equals(off) ? "ON" : SemBlur.reduceKey().isEmpty() ? "setting not known" : "off")
-                + "\nblur calls " + (SemBlur.missing() == null ? "found" : SemBlur.missing()) + ": " + SemBlur.calls() + "\nright now " + (off == null ? "nothing speaks against live blur" : off);
-        String[] made = {"solid", "live blur", "still picture", "still picture in the cards"};
-        String way = (d == null ? "no service" : made[d.route()]) + (Prefs.pane(this) ? ", in a window of its own" : ", in the panel's window") + "; glass " + (Prefs.glassy(this) ? "on" : "switched OFF") + ", radius " + Prefs.soft(this) + ", darkness " + Prefs.dim(this, d != null && d.route() != Glass.FLAT)
+        String off = SemBlur.off(this), error = App.lastError(this);
+        String facts = "version " + v + ", took " + Findings.seconds(this) + " s; screen " + getWindow().getDecorView().getWidth() + "x" + getWindow().getDecorView().getHeight() + " at " + Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()) + " Hz, bar " + bar + ", " + getResources().getConfiguration().densityDpi + " dpi, letters " + getResources().getConfiguration().fontScale
+                + "\nOne UI " + oneUi() + ", service " + (d != null ? "on" : "OFF") + ", pictures " + (d != null && d.pictures() ? "allowed" : "NOT allowed") + ", Shizuku " + new String[] {"not installed", "not running", "not allowed", "ready"}[Shell.state()] + ", own settings right " + (Setup.secure(this) ? "yes" : "no")
+                + "\nbattery saver " + (SemBlur.saving(this) ? "ON" : "off") + ", theme " + SemBlur.themed(this) + ", less transparency " + (SemBlur.REDUCED.equals(off) ? "ON" : SemBlur.reduceKey().isEmpty() ? "setting not known" : "off")
+                + "\nblur calls " + (SemBlur.missing() == null ? "found" : SemBlur.missing()) + ": " + SemBlur.calls() + "\nright now " + (off == null ? "nothing speaks against live blur" : off) + (error == null ? "" : "\nlast error: " + Findings.fault(error));
+        String way = (d == null ? "no service" : Findings.ROUTE[d.route()]) + (Prefs.pane(this) ? ", in a window of its own" : ", in the panel's window") + "; glass " + (Prefs.glassy(this) ? "on" : "switched OFF") + ", radius " + Prefs.soft(this) + ", darkness " + Prefs.dim(this, d != null && d.route() != Glass.FLAT)
                 + "\n" + way(d) + " " + strip(Findings.strip(this));
         return Findings.report(this, facts, way, Trail.text());
+    }
+
+    /** As the phone counts it: 80500 is 8.5. */
+    private static String oneUi() {
+        try {
+            return android.os.SystemProperties.get("ro.build.version.oneui", "?");
+        } catch (RuntimeException | LinkageError e) {
+            return "?";
+        }
     }
 
     // ---- what lies behind the boxes
@@ -833,6 +968,8 @@ public final class GlassCheck extends Activity implements Trial.Page {
         private final Rect[] box = new Rect[Trial.COUNT];
         private int bar;
         boolean boxes;
+        /** Only while there is something to be seen through. */
+        boolean moves;
         Taps taps;
         private int down = -1;
 
@@ -881,7 +1018,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
         /** On the screen: the stripes well inside this box. */
         Rect stripes(int i) {
             Rect r = box[i];
-            int in = Math.round(60 * scale());
+            int in = Math.min(Math.round(60 * scale()), r.height() / 7);       // large letters leave little room for the picture
             return onScreen(r.left + in, band(r) + in * 2 / 3, r.right - in, r.bottom - in);
         }
 
@@ -924,7 +1061,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
             if (boxes) for (int i = 0; i < box.length; i += 2) for (int x = 0; x < getWidth(); x += step) c.drawRect(x, band(box[i]), x + step / 2, box[i].bottom, p);
             p.setColor(0xFF000000);
             c.drawRect(0, 0, getWidth(), bar, p);
-            postInvalidateOnAnimation();
+            if (moves) postInvalidateOnAnimation();
         }
 
         private void disc(Canvas c, float x, float y, float radius, int color) {

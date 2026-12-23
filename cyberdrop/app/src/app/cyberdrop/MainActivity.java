@@ -44,7 +44,6 @@ public final class MainActivity extends Activity {
         setContentView(s);
         fill();
         backToCheck();
-        GlassCheck.giveBack(getApplicationContext());           // should a check have ended before it could
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -153,6 +152,7 @@ public final class MainActivity extends Activity {
     // ---- setup
 
     private void check() {
+        GlassCheck.giveBack(getApplicationContext());           // should a check have ended before it could; here also as soon as Shizuku answers
         boolean drop = DropService.running != null, notes = Setup.listens(this), writes = Setup.writes(this);
         int shell = Shell.state();
         state.setText(!Prefs.on(this) ? R.string.state_off : !drop || !notes || !writes ? R.string.state_missing : R.string.state_on);

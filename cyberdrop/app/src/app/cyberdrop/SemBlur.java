@@ -17,7 +17,7 @@ final class SemBlur {
     static final int PANEL = 250;
 
     /** Reasons why there is no live blur, see off(). */
-    static final String REDUCED = "less transparency and blur is on", SAVER = "power saving", MISSING = "not on this phone", NOTHING = "looked at: nothing is drawn";
+    static final String REDUCED = "less transparency and blur is on", SAVER = "power saving", MISSING = "not on this phone", NOTHING = "looked at: nothing is drawn", THEMED = "a Galaxy theme", FROZE = "looked at: it stands still";
 
     private static Constructor<?> builder;
     private static Method radius, color, corner, gradient, adjust, build, set;
@@ -119,14 +119,26 @@ final class SemBlur {
         if (reduced(c)) return REDUCED;             // first: then the owner wants no soft picture either
         if (missing != null) return MISSING;
         int found = Proof.known(c);
-        if (found == Proof.SHARP) return NOTHING;
-        return found == Proof.UNKNOWN && saving(c) ? SAVER : null;
+        if (found == Proof.FROZEN) return Findings.trip(c) ? null : FROZE;         // the check has just sent the owner to look at it himself
+        if (found == Proof.SHARP) return saving(c) ? SAVER : theme(c).isEmpty() ? NOTHING : THEMED;
+        // not looked at yet. Where pictures cannot tell, a theme counts like power saving: better a soft picture than sharp text behind the cards
+        return found == Proof.SOFT ? null : saving(c) ? SAVER : Prefs.blind(c) && !theme(c).isEmpty() ? THEMED : null;
     }
 
     static boolean saving(Context c) { return c.getSystemService(PowerManager.class).isPowerSaveMode(); }
 
     /** The Galaxy theme in use, "" for none. Samsung's own menus drop their blur with one; whether the phone does so too is looked at. */
     static String theme(Context c) { return read(c, THEME); }
+
+    /** The same for the report: whether, but not which. */
+    static String themed(Context c) {
+        try {
+            String s = Settings.System.getString(c.getContentResolver(), THEME);
+            return s == null || s.isEmpty() ? "none" : "YES";
+        } catch (RuntimeException e) {
+            return "cannot be read";
+        }
+    }
 
     private static String read(Context c, String key) {
         try {

@@ -488,7 +488,6 @@ public final class DropService extends AccessibilityService implements PanelView
 
     private void wakePanel() {
         if (panel.getVisibility() == View.VISIBLE) return;
-        opened++;
         drawn = false;
         PanelView p = panel;
         p.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> { if (p == panel) drawn(); }));
@@ -517,7 +516,7 @@ public final class DropService extends AccessibilityService implements PanelView
         if (awake) wideAwake();
         if (covering) watcher.dismissTheirs();
         follow(500);
-        if (route == Glass.LIVE && Proof.known(this) == Proof.UNKNOWN) main.postDelayed(prove, 1200);
+        if (route == Glass.LIVE && Proof.known(this) == Proof.UNKNOWN && !Prefs.blind(this)) main.postDelayed(prove, 1200);
     }
 
     // ---- glass
@@ -615,7 +614,8 @@ public final class DropService extends AccessibilityService implements PanelView
         }
         String off = SemBlur.off(this);
         way = route == Glass.LIVE ? R.string.glass_live : route == Glass.FLAT ? SemBlur.REDUCED.equals(off) ? R.string.glass_reduced : R.string.glass_blind
-                : route == Glass.CARDS ? R.string.glass_cards : SemBlur.SAVER.equals(off) ? R.string.glass_saver : SemBlur.MISSING.equals(off) ? R.string.glass_missing : SemBlur.NOTHING.equals(off) ? R.string.glass_nothing : R.string.glass_picture;
+                : route == Glass.CARDS ? R.string.glass_cards : SemBlur.SAVER.equals(off) ? R.string.glass_saver : SemBlur.THEMED.equals(off) ? R.string.glass_themed : SemBlur.MISSING.equals(off) ? R.string.glass_missing : SemBlur.NOTHING.equals(off) ? R.string.glass_nothing
+                : SemBlur.FROZE.equals(off) ? R.string.glass_frozen : R.string.glass_picture;
         Trail.state("glass", new String[] {"flat", "live", "picture", "picture in the cards"}[route] + ", live blur " + (off == null ? "possible" : off) + ", pictures " + shot.able());
     }
 
@@ -735,6 +735,7 @@ public final class DropService extends AccessibilityService implements PanelView
     }
 
     @Override public void going(boolean open) {
+        if (open && !awake) opened++;           // a mere touch does not count
         awake = open;
         rate(120);
         if (open) main.postDelayed(rest, 4000);
@@ -834,8 +835,10 @@ public final class DropService extends AccessibilityService implements PanelView
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (!up || getPackageName().contentEquals(String.valueOf(e.getPackageName()))) return;
         watcher.onEvent(e);
-        // the power menu lies below this panel
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && e.getContentChangeTypes() == 0 && String.valueOf(e.getClassName()).toLowerCase(java.util.Locale.ROOT).contains("globalactions")) hide();
+        // the power menu lies below this panel, and below the boxes of the check
+        if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getContentChangeTypes() != 0 || !String.valueOf(e.getClassName()).toLowerCase(java.util.Locale.ROOT).contains("globalactions")) return;
+        if (trial != null) trial.interrupt();
+        hide();
     }
 
     @Override public void onInterrupt() {}
@@ -914,6 +917,7 @@ public final class DropService extends AccessibilityService implements PanelView
     private final Runnable quietNotes = () -> { if (up) panel.setNotes(notes); };
 
     @Override public void urgent() {
+        if (trial != null) trial.interrupt();
         if (!up || !panel.isOpen()) return;
         Trail.add("panel: makes way for a call");
         hide();

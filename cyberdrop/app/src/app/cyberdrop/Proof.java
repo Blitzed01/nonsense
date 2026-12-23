@@ -12,7 +12,8 @@ import android.os.Build;
  * phone's system, this Galaxy theme and this power mode; when one of them changes, it is looked at again.
  */
 final class Proof {
-    static final int SHARP = -1, UNKNOWN = 0, SOFT = 1;
+    /** FROZEN: drawn, but what moves behind it stands still in it. Only the glass check finds that out. */
+    static final int SHARP = -1, UNKNOWN = 0, SOFT = 1, FROZEN = 2;
 
     private Proof() {}
 

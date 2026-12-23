@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  */
 final class Findings {
     /** Where the check is: 1..6, and since when. Kept, so that it goes on after the way to the home screen even if this process ended meanwhile. */
-    private static final String STEP = "step", AT = "at", BEGAN = "began", OPEN = "open", TRIP = "trip", LENT = "lent";
+    private static final String STEP = "step", AT = "at", BEGAN = "began", OPEN = "open", TRIP = "trip", LENT = "lent", COUNTS = "counts";
     private static final long LONG = 30 * 60000L, WAY = 10 * 60000L;
     private static final int MOST = 5900;
 
@@ -29,8 +29,8 @@ final class Findings {
     // ---- how far it is
 
     static void begin(Context c) {
-        boolean lent = lent(c);
-        of(c).edit().clear().putInt(STEP, 1).putLong(AT, System.currentTimeMillis()).putLong(BEGAN, System.currentTimeMillis()).putBoolean(OPEN, true).putBoolean(LENT, lent).commit();
+        boolean lent = lent(c), counts = counts(c);
+        of(c).edit().clear().putInt(STEP, 1).putLong(AT, System.currentTimeMillis()).putLong(BEGAN, System.currentTimeMillis()).putBoolean(OPEN, true).putBoolean(LENT, lent).putBoolean(COUNTS, counts).commit();
     }
 
     /** Seconds since it was started. */
@@ -61,6 +61,10 @@ final class Findings {
     static boolean lent(Context c) { return of(c).getBoolean(LENT, false); }
     static void lent(Context c, boolean on) { of(c).edit().putBoolean(LENT, on).commit(); }
 
+    /** The check made the phone count how it puts its pictures together, and has yet to end that. */
+    static boolean counts(Context c) { return of(c).getBoolean(COUNTS, false); }
+    static void counts(Context c, boolean on) { of(c).edit().putBoolean(COUNTS, on).commit(); }
+
     // ---- numbers and answers
 
     static void put(Context c, String key, String v) { of(c).edit().putString(key, v).commit(); }
@@ -89,12 +93,12 @@ final class Findings {
 
     // ---- what the app makes of it
 
-    /** The live blur works in the panel's own window; only in a window below it; not at all; or nobody knows. */
-    static final int OWN = 2, BELOW = 1, NONE = -1, OPEN_QUESTION = 0;
+    /** The live blur works in the panel's own window; only in a window below it; not at all; or nobody knows. And from weigh(): first ask the owner about box 2, or box 3. */
+    static final int OWN = 2, BELOW = 1, NONE = -1, OPEN_QUESTION = 0, ASK_2 = 12, ASK_3 = 13;
 
     /**
-     * found: what the measuring says about boxes 1 to 8 (Proof.SOFT, SHARP, UNKNOWN), null when nothing was measured. tapped: the numbers of the boxes the owner
-     * calls glass, "" for none, null when he was not asked. What the owner sees beats what was measured.
+     * What one side alone says. found: what the measuring says about boxes 1 to 8 (Proof.SOFT, SHARP, UNKNOWN), null when nothing was measured. tapped: the numbers
+     * of the boxes that blur something for the owner, "" for none, null when he was not asked.
      */
     static int blur(int[] found, String tapped) {
         if (tapped != null) return tapped.contains("3") || tapped.contains("7") ? OWN : tapped.contains("1") || tapped.contains("2") || tapped.contains("8") ? BELOW : NONE;
@@ -102,24 +106,69 @@ final class Findings {
         return found[2] == Proof.SOFT ? OWN : found[1] == Proof.SOFT ? BELOW : found[1] == Proof.SHARP && found[2] == Proof.SHARP ? NONE : OPEN_QUESTION;
     }
 
+    /** What the measuring said, kept for the owner's turn; plain: box 2, which has nothing but the blur, was soft. */
+    static void measured(Context c, int blur, boolean plain) { of(c).edit().putInt("measured", blur).putBoolean("plain", plain).commit(); }
+    static int measured(Context c) { return of(c).getInt("measured", OPEN_QUESTION); }
+    static boolean plain(Context c) { return of(c).getBoolean("plain", false); }
+
+    /**
+     * What both sides together say. seen and plain: see measured(). two, three: "yes" or "no" when the owner was asked about just that one box, else null.
+     * A card looks half like frosted glass even without any blur, and pictures need not show a blur that is there. So neither side is believed against the other:
+     * where only one of them sees a blur, one straight question decides, two at most. Where both do, but not in the same place, a window of its own is right in either case.
+     */
+    static int weigh(int seen, boolean plain, String tapped, String two, String three) {
+        int eyes = blur(null, tapped);
+        boolean bare = tapped.contains("1") || tapped.contains("2") || tapped.contains("8"), odd = tapped.contains("4") || tapped.contains("5");    // no Samsung is known to blur these two
+        if (seen == eyes) return eyes;
+        if (seen > 0) {
+            if (eyes > 0 && plain) return BELOW;
+            String said = plain ? two : three;
+            if (said == null) return plain ? ASK_2 : ASK_3;
+            if (said.equals("yes") || odd) return seen;             // who calls those soft and these not has mixed something up: then what was measured stays
+            if (plain || !bare) return NONE;
+        } else if (eyes == OWN) {
+            if (three == null) return ASK_3;
+            if (three.equals("yes")) return OWN;
+        }
+        if (!bare && !(eyes == NONE && odd)) return NONE;
+        if (seen == OPEN_QUESTION && bare && !odd) return BELOW;    // nothing is in those three but the blur, and nothing speaks against it
+        return two == null ? ASK_2 : two.equals("yes") ? BELOW : NONE;
+    }
+
+    static int weigh(Context c) { return weigh(measured(c), plain(c), get(c, "tapped", ""), get(c, "two"), get(c, "three")); }
+
+    /** Things moved behind the boxes, but not in the blur. Holds until the owner sees with his own eyes that they do. */
+    static boolean frozen(Context c) { return "yes".equals(get(c, "frozen")); }
+
     /** The dropdown goes by it from now on. */
     static void use(Context c, int blur) {
         if (blur == OPEN_QUESTION || SemBlur.REDUCED.equals(SemBlur.off(c))) return;       // set to less transparency nothing can be found out about the blur
-        Prefs.put(c, Prefs.PANE, blur == BELOW);
-        Proof.note(c, blur == NONE ? Proof.SHARP : Proof.SOFT);
-        Trail.add("glass check: live blur " + (blur == OWN ? "in the panel's window" : blur == BELOW ? "in a window of its own" : "not usable"));
+        boolean usual = !SemBlur.saving(c) && SemBlur.theme(c).isEmpty();
+        // without a blur both stay as they are: power saving or a theme takes it away for a while, later it still needs that window
+        if (blur != NONE) Prefs.put(c, Prefs.PANE, blur == BELOW);
+        if (blur != NONE ? measured(c) != OPEN_QUESTION : usual) Prefs.put(c, Prefs.BLIND, blur != NONE && measured(c) == NONE);
+        Proof.note(c, blur == NONE ? Proof.SHARP : frozen(c) ? Proof.FROZEN : Proof.SOFT);
+        Trail.add("glass check: live blur " + (blur == OWN ? "in the panel's window" : blur == BELOW ? "in a window of its own" : "not usable") + (blur != NONE && frozen(c) ? ", but it stands still" : ""));
     }
 
-    /** The first way of making the strip that looked right to the owner; 0: none did; -1: none was looked at. */
+    /**
+     * The first way of making the strip that looked right to the owner. 0: he saw all three, or the phone refused them, and none was right. -1: nobody knows, because
+     * one of them was not there to be looked at, or because the phone draws no live blur that it could be made of.
+     */
     static int strip(Context c) {
-        int seen = -1;
+        boolean all = Proof.known(c) == Proof.SOFT || Proof.known(c) == Proof.FROZEN;
         for (int i = HUNG; i <= PLAIN; i++) {
-            String line = get(c, "line" + i), clock = get(c, "clock" + i);
-            if (line == null || clock == null) continue;
+            String line = get(c, "line" + i, ""), clock = get(c, "clock" + i, "");
             if (line.equals("yes") && clock.equals("yes")) return i;
-            seen = 0;
+            all &= line.equals("no") || clock.equals("no") || get(c, "strip" + i, "").startsWith("failed");
         }
-        return seen;
+        return all ? 0 : -1;
+    }
+
+    /** What "appops get" says about one right, in a word. */
+    static String right(String out, String name) {
+        Matcher m = Pattern.compile("(?m)^(?:Uid mode: )?" + name + ": (\\w+)").matcher(out);
+        return m.find() ? m.group(1) : out.contains("Unknown operation string: " + name) ? "not known to this phone" : out.contains("No operations") ? "not set" : "no answer";
     }
 
     // ---- the report
@@ -142,6 +191,22 @@ final class Findings {
     /** Our own log names no apps; an answer of the phone might. */
     static String clean(String s) { return NAME.matcher(s).replaceAll("(app)"); }
 
+    /** The last error in one line: what and where, not the words that came with it; they might hold something of the owner's. */
+    static String fault(String last) {
+        String[] l = last.split("\n");
+        if (l.length < 2) return last.substring(0, Math.min(200, last.length()));
+        Matcher m = Pattern.compile("at app\\.cyberdrop\\.([^\\s(]+)\\(([^)]*)\\)").matcher(last);
+        return l[1].split(":")[0].trim() + (m.find() ? " in " + m.group(1) + ", " + m.group(2) : "") + (l[0].contains("glass switched off") ? ", glass switched off" : "");
+    }
+
+    static final String[] ROUTE = {"solid", "live blur", "still picture", "still picture in the cards"};
+
+    /** The answer to a straight question about one box. */
+    private static String straight(Context c, int box) {
+        String s = get(c, box == 2 ? "two" : "three");
+        return s == null ? "" : ", box " + box + " alone: " + (s.equals("yes") ? "blurred" : "not blurred");
+    }
+
     /** facts: the state of the phone and the app, a line each; way: what the dropdown is made of now; log: the app's own record. */
     static String report(Context c, String facts, String way, String log) {
         StringBuilder s = new StringBuilder("Cyber Dropdown, glass check\n").append(Build.MODEL).append(", Android ").append(Build.VERSION.RELEASE).append(" (").append(Build.VERSION.SDK_INT).append("), ").append(Build.DISPLAY).append('\n').append(facts.trim())
@@ -150,13 +215,14 @@ final class Findings {
         s.append("boxes: detail left %, light %, moves (the bare page moves ").append(get(c, "bare", "-")).append(")\n");
         for (int i = 1; i <= boxes.length; i++) s.append(i).append(' ').append(boxes[i - 1]).append(": ").append(get(c, "box" + i, "-")).append('\n');
         String[][] lines = {{"strength", "strength"}, {"fade", "window faded to half"}, {"hideA", "hide A (1, hidden, off)"}, {"hideB", "hide B (hidden at full strength)"}, {"hideC", "hide C (0, hidden)"}, {"skips", "own window left out of pictures"},
-                {"shots", "ms for a picture, least/middle/most"}, {"frames", "frames, boxes growing"}, {"tripFrames", "frames, home screen"}, {"strip1", "strip 1 hung onto the app"}, {"strip2", "strip 2 own window, new right"}, {"strip3", "strip 3 plain window"}, {"note", "not measured"}};
+                {"shots", "ms for a picture, least/middle/most"}, {"frames", "frames, boxes growing"}, {"tripFrames", "frames, home screen"}, {"caching", "phone keeps ready layers (enable_layer_caching)"}, {"strip1", "strip 1 hung onto the app"}, {"strip2", "strip 2 own window, new right"}, {"strip3", "strip 3 plain window (80 %)"}, {"note", "not measured"}};
         for (String[] l : lines) if (get(c, l[0]) != null) s.append(l[1]).append(": ").append(get(c, l[0])).append('\n');
         s.append("\nANSWERS\n");
         String tapped = get(c, "tapped");
-        s.append("boxes that look like glass: ").append(tapped == null ? "skipped" : tapped.isEmpty() ? "none" : tapped).append('\n');
+        s.append("boxes that blur the stripes: ").append(tapped == null ? "skipped" : tapped.isEmpty() ? "none" : tapped).append(straight(c, 2)).append(straight(c, 3)).append(Prefs.blind(c) ? "; the service's pictures do NOT show the blur" : "").append('\n');
         for (int i = HUNG; i <= PLAIN; i++) s.append("strip ").append(i).append(": line gone ").append(get(c, "line" + i, "-")).append(", clock sharp ").append(get(c, "clock" + i, "-")).append('\n');
-        s.append("home screen: background ").append(get(c, "background", "skipped")).append("; seen ").append(get(c, "seen", "skipped")).append("; dropdown opened ").append(get(c, "pulls", "-")).append(" times\n");
+        String trip = get(c, "tripWay");
+        s.append("home screen").append(trip == null ? "" : " with " + ROUTE[Integer.parseInt(trip)]).append(": background ").append(get(c, "background", "skipped")).append("; seen ").append(get(c, "seen", "skipped")).append("; dropdown opened ").append(get(c, "pulls", "-")).append(" times\n");
         s.append("\nNOW\n").append(way).append("\n\nLOG\n");
         String head = clean(s.toString());
         if (head.length() > MOST - 400) head = head.substring(0, MOST - 400) + "\nLOG\n";

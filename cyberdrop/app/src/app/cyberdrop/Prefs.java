@@ -8,7 +8,7 @@ import java.util.List;
 
 /** What the owner chose. */
 final class Prefs {
-    static final String ON = "on", SIZE = "size", DIM = "dim", DIMMED = "dimmed", WHOLE = "whole", REPLACE = "replace", TILES = "tiles", GLASS = "glass", BROKE = "broke", SOFT = "soft", POUR = "pour", MOVES = "moves", PANE = "pane", SKIPS = "skips";
+    static final String ON = "on", SIZE = "size", DIM = "dim", DIMMED = "dimmed", WHOLE = "whole", REPLACE = "replace", TILES = "tiles", GLASS = "glass", BROKE = "broke", SOFT = "soft", POUR = "pour", MOVES = "moves", PANE = "pane", SKIPS = "skips", BLIND = "blind";
     static final int SIZE_MIN = 75, SIZE_MAX = 115;
     private static final int DARK = 62;
 
@@ -46,6 +46,8 @@ final class Prefs {
     static boolean pane(Context c) { return of(c).getBoolean(PANE, false); }
     /** The phone really leaves our own window out of its pictures. Until the glass check has seen it, none is taken while the panel is there. */
     static boolean skips(Context c) { return of(c).getBoolean(SKIPS, false); }
+    /** The owner sees the live blur, but the service's pictures do not show it: then they say nothing about it, not even after an update. Found out by the glass check. */
+    static boolean blind(Context c) { return of(c).getBoolean(BLIND, false); }
 
     static void put(Context c, String key, boolean v) { of(c).edit().putBoolean(key, v).apply(); }
     static void put(Context c, String key, int v) { of(c).edit().putInt(key, v).apply(); }

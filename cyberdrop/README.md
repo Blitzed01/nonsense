@@ -32,12 +32,12 @@ With the switch **Glass** on the first page the cards are see-through: the scree
 | Way | When |
 | --- | --- |
 | The phone's live blur | One UI lets an app use it. The phone blurs the screen itself, so what moves behind the glass should go on moving; whether it does over a live wallpaper is one of the questions of the check. |
-| A still picture | There is no live blur, or battery saver is on. The app takes a picture of the screen when the finger comes down and softens it itself; while something moves behind the panel, a newer one takes its place once a second. |
-| Solid cards | The phone is set to less transparency, or there is no live blur and the app may not look at the screen either. |
+| A still picture | There is no live blur, battery saver or a Galaxy theme switches it off, or everything behind it stands still in it. The app takes a picture of the screen when the finger comes down and softens it itself; while something moves behind the panel, a newer one takes its place once a second. |
+| Solid cards | The phone's setting "Reduce transparency and blur" is on, or there is no live blur and the app may not look at the screen either. |
 
 The pictures exist only in memory and are gone when the panel closes.
 
-The button **Glass check** below the switch finds out which ways your phone really allows, for the dropdown and for a glass strip over the status bar that is still to come. It takes about two minutes: the app measures by itself, asks what you see, and ends with a report to copy. The report holds numbers, your answers and the app's own log, no notification texts. What the check finds is used at once; your eyes count more than the measurement.
+The button **Glass check** below the switch finds out which ways your phone really allows, for the dropdown and for a glass strip over the status bar that is still to come. It takes about two minutes: the app measures by itself, asks what you see, and ends with a report to copy. The report holds numbers, your answers and the app's own log, no notification texts. What the check finds is used at once. Where the measurement and your eyes do not agree, it asks about that one box again, and your answer counts.
 
 ## How it works
 
