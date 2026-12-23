@@ -53,6 +53,7 @@ final class Shot {
 
     private static final int GAP = 340;         // Android refuses a second picture within 333 ms
     private static final int LATE = 1500;       // no answer after so many ms: there will be none
+    private static final int SLOW = 300;        // from here on a picture is worth a line in the log
     /** Less than this (Pics.moved) and nothing moves behind the panel. */
     static final float STILL = .5f;
     private static final ColorSpace SRGB = ColorSpace.get(ColorSpace.Named.SRGB);
@@ -64,6 +65,7 @@ final class Shot {
     private volatile int turn;
     private long asked;
     private int[] last;                         // the softest copy of the picture before; worker thread only
+    private boolean told;                       // how long the first one took stands in the log; worker thread only
     /** How many ms the phone needed for the last picture of look(). */
     volatile int took;
 
@@ -93,7 +95,7 @@ final class Shot {
         else ask(mine, own);
     }
 
-    /** The panel is closed: whatever still arrives is thrown away. */
+    /** The panel is closed, or the check left: nothing more is asked for, and whatever still arrives is thrown away. */
     void drop() {
         turn++;
         work.post(() -> last = null);
@@ -108,11 +110,11 @@ final class Shot {
             got.accept(null);
             return;
         }
-        turn++;                                 // no other picture meanwhile, and nothing left out: here the panel has to be seen
+        int mine = ++turn;                      // no other picture meanwhile, and nothing left out: here the panel has to be seen
         long wait = Math.max(asked == 0 ? 0 : asked + GAP - SystemClock.uptimeMillis(), left != null ? 50 : 0);
         putBack();
         if (wait > 0) {
-            main.postDelayed(() -> look(got), wait);
+            main.postDelayed(() -> { if (mine == turn) look(got); else got.accept(null); }, wait);
             return;
         }
         long t0 = asked = SystemClock.uptimeMillis();
@@ -123,12 +125,14 @@ final class Shot {
             service.takeScreenshot(Display.DEFAULT_DISPLAY, work::post, new AccessibilityService.TakeScreenshotCallback() {
                 @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
                     int ms = (int) (SystemClock.uptimeMillis() - t0);
-                    Bitmap seen = null;
+                    Bitmap big = null, seen = null;
                     try (HardwareBuffer b = r.getHardwareBuffer()) {
-                        Bitmap big = Bitmap.wrapHardwareBuffer(b, r.getColorSpace());
+                        big = Bitmap.wrapHardwareBuffer(b, r.getColorSpace());
                         if (big != null) seen = readable(quarter(big, Shot::render));
                     } catch (Exception | LinkageError | OutOfMemoryError e) {
                         Trail.add("look: " + e);
+                    } finally {
+                        if (big != null) big.recycle();
                     }
                     took = ms;
                     once.accept(seen);
@@ -163,7 +167,10 @@ final class Shot {
                     }
                     Pics q = p;
                     if (q == null) return;
-                    Trail.add("picture after " + (t1 - t0) + " + " + (SystemClock.uptimeMillis() - t1) + " ms");
+                    long t2 = SystemClock.uptimeMillis();
+                    // not each of them: there is one for every pull, and one a second while something moves behind the panel
+                    if (!told || t2 - t0 > SLOW) Trail.add("picture after " + (t1 - t0) + " + " + (t2 - t1) + " ms");
+                    told = true;
                     main.post(() -> { if (mine == turn) got.accept(q); });
                 }
 

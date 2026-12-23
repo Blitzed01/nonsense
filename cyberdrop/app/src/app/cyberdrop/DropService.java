@@ -224,15 +224,27 @@ public final class DropService extends AccessibilityService implements PanelView
     private void tearDown() {
         letGo();
         if (panel != null) panel.still();
+        boolean blurred = panel != null && route == Glass.LIVE && panel.getVisibility() == View.VISIBLE;
+        if (blurred) SemBlur.put(pane != null ? pane : panel, 1);
         for (View v : new View[] {panel, pane, strip}) {
             if (v == null) continue;
-            try {
-                windows.removeViewImmediate(v);
-            } catch (IllegalArgumentException e) { /* the system was faster */ }
+            // a blur is never taken away in full view: down to 1, hidden, and only then gone. By a handler of its own, the service may be ending
+            if (blurred && v != strip) {
+                v.setVisibility(View.INVISIBLE);
+                new Handler(Looper.getMainLooper()).post(() -> remove(v));
+            } else {
+                remove(v);
+            }
         }
         panel = null;
         pane = null;
         strip = null;
+    }
+
+    private void remove(View v) {
+        try {
+            windows.removeViewImmediate(v);
+        } catch (IllegalArgumentException e) { /* the system was faster */ }
     }
 
     private void rebuild() {
@@ -692,6 +704,7 @@ public final class DropService extends AccessibilityService implements PanelView
         trial = null;
         if (!checking) return;
         checking = false;
+        if (shot != null && panel.getVisibility() != View.VISIBLE) shot.drop();         // nobody waits for the check's pictures any more. An open panel does wait for its own
         able();
         soon();
     }
