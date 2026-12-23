@@ -32,6 +32,9 @@ final class HeadView extends View {
         setClickable(true);
     }
 
+    /** No strip of its own: the panel draws what lies behind the clock. */
+    void setGlass(boolean on) { setBackgroundColor(on ? 0 : 0xFF000000); }
+
     /** Middle of the text, from the top. */
     void setCentre(float y) {
         centre = y;

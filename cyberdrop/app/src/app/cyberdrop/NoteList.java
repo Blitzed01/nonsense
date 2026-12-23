@@ -85,8 +85,11 @@ final class NoteList extends ViewGroup {
         addView(foot = new Foot(c));
     }
 
-    /** foot: a small one below the words at the end of the list, which otherwise lie on the darkened app itself. */
-    interface Box { void at(RectF b, float a, boolean foot); }
+    /**
+     * foot: a small one below the words at the end of the list, which otherwise lie on the darkened app itself.
+     * cover, share: a player's glass has the colour of its cover, as far as the player is there; from, to: only this part of the box is meant.
+     */
+    interface Box { void at(RectF b, float a, boolean foot, int cover, float share, float from, float to); }
 
     /** The panel draws the boxes as glass; rows draw only what stands on them. */
     void setGlass(boolean on) {
@@ -99,6 +102,7 @@ final class NoteList extends ViewGroup {
     private void clear(View v) {
         if (v instanceof NoteCard) ((NoteCard) v).setGlass(glass);
         else if (v instanceof MediaCard) ((MediaCard) v).setGlass(glass);
+        else if (v instanceof Title) ((Title) v).setGlass(glass);
     }
 
     /** Every box as it stands right now, for the glass. */
@@ -115,7 +119,15 @@ final class NoteList extends ViewGroup {
     private void answer(RectF b, int from, int last) {
         float a = 0;
         for (int i = from; i <= last; i++) a = Math.max(a, rows.get(i).alpha);
-        asking.at(b, a, false);
+        if (!(rows.get(from).view instanceof MediaCard)) {
+            asking.at(b, a, false, 0, 0, b.top, b.bottom);
+            return;
+        }
+        for (int i = from; i <= last; i++) {
+            Row r = rows.get(i);
+            int cover = ((MediaCard) r.view).film();
+            asking.at(b, a, false, cover, cover == 0 ? 0 : r.alpha * fadeOf(r), i == from ? b.top : r.y - U.dp(DIVIDER), i == last ? b.bottom : r.y + r.h);
+        }
     }
 
     // ---- content
@@ -396,10 +408,10 @@ final class NoteList extends ViewGroup {
             line.setAlpha(Math.round(255 * a));
             b.inset(o, o);
             if (!glass) c.drawRoundRect(b, rad, rad, back);
-            float in = glass ? o : 0;               // coloured rows leave the outline free, which lies below them now
-            b.inset(in, in);
+            else b.inset(o, o);                     // coloured rows leave the outline free, which lies below them now
+            float round = glass ? rad - 2 * o : rad;
             clip.rewind();
-            clip.addRoundRect(b, rad - in, rad - in, Path.Direction.CW);
+            clip.addRoundRect(b, round, round, Path.Direction.CW);
             c.save();
             c.clipPath(clip);
             for (int i = from; i <= to; i++) {
@@ -574,6 +586,12 @@ final class NoteList extends ViewGroup {
             setContentDescription(text);
         }
 
+        void setGlass(boolean on) {
+            p.setColor(on ? Look.GLASS_TITLE : Look.NOTE_TITLE);
+            x.setColor(on ? Look.GLASS_TEXT : Look.NOTE_TEXT);
+            invalidate();
+        }
+
         @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), U.idp(TITLE)); }
 
         @Override protected void onDraw(Canvas c) {
@@ -641,7 +659,7 @@ final class NoteList extends ViewGroup {
 
         private void pane(Box to, float l, float r, float t, float b) {
             box.set(l, footY + t, r, footY + b);
-            to.at(box, 1, true);
+            to.at(box, 1, true, 0, 0, box.top, box.bottom);
         }
 
         void set(boolean empty, boolean canClear) {

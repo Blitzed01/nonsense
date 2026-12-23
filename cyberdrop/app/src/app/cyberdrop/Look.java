@@ -18,6 +18,8 @@ final class Look {
     static final int TILE_RING = 0xFF3E6C70, TILE_ICON_ON = 0xD8000000, TILE_ICON_OFF = CYAN, TILE_ICON_NONE = 0xFF275358;
     static final int TRACK = 0x1EFFFFFF, PRESS = 0x30FFFFFF;
     static final int NOTE_TITLE = 0xDDFFFFFF, NOTE_TEXT = 0xB2FFFFFF;
+    /** The same on glass, where thin grey writing is harder to read; and the empty part of a progress bar there. */
+    static final int GLASS_TITLE = 0xEDFFFFFF, GLASS_TEXT = 0xD1FFFFFF, GLASS_TRACK = 0x4EFFFFFF;
 
     static final Interpolator STANDARD = new PathInterpolator(.4f, 0f, .3f, 1f), AUXILIARY = new PathInterpolator(.33f, 0f, .67f, 1f);
 

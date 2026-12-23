@@ -29,6 +29,7 @@ final class SliderView extends View {
     private final Drawable low, medium, high, autoOn, autoOff;
     private final int slop;
     private boolean touched, drag, onAuto, card, glass;
+    private Glass.Glow glow;
     private float value, downX;
 
     SliderView(Context c, Level level) {
@@ -50,6 +51,7 @@ final class SliderView extends View {
     /** Lies on glass; the panel also draws that background as glass. */
     void setGlass(boolean on) {
         glass = on;
+        if (on && glow == null) glow = new Glass.Glow(Look.YELLOW, .072f, 9.33f, false);
         rest.setColor(on ? Glass.GROOVE : Look.TRACK);
         invalidate();
     }
@@ -73,6 +75,7 @@ final class SliderView extends View {
         icon(c, level.auto() ? autoOn : autoOff, getWidth() - U.f(3) - U.dp(EDGE + ICON), cy);
         c.drawRoundRect(l, cy - h, r, cy + h, h, h, rest);
         c.drawRoundRect(l, cy - h, x, cy + h, h, h, full);
+        if (glass) glow.draw(c, l, cy - h, x, cy + h, 1);
         c.drawCircle(x, cy, U.dp(KNOB / 2), full);
     }
 
