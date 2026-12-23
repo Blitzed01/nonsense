@@ -844,8 +844,12 @@ public final class DropService extends AccessibilityService implements PanelView
     }
 
     private final BroadcastReceiver away = new BroadcastReceiver() {
-        /** Home, recent apps and the like. */
-        @Override public void onReceive(Context c, Intent i) { if (up && SystemClock.uptimeMillis() > quiet) hide(); }
+        /** Home, recent apps and the like. The check's own page is not told when the recent apps open over it, and its boxes would lie on them. */
+        @Override public void onReceive(Context c, Intent i) {
+            if (!up || SystemClock.uptimeMillis() <= quiet) return;
+            if (trial != null) trial.interrupt();
+            hide();
+        }
     };
 
     @Override public void onSystemActionsChanged() { if (up) watcher.look(); }
