@@ -93,6 +93,8 @@ public final class DropService extends AccessibilityService implements PanelView
     private boolean automatic, up;
     /** A picture of the panel has reached the screen since it was woken. Before that it takes no touch and replaces nothing. */
     private boolean drawn, awake, covering;
+    /** One with glass has reached it since this service began. That is prepared when it is drawn for the first time, and a slow phone that is busy starting needs seconds for it. */
+    private boolean ever;
     /** The panel's picture was asked for before the phone's own dropdown came: it shows the app, and is still good when that one has gone. */
     private boolean clean;
     private long levelMine, quiet;
@@ -530,7 +532,7 @@ public final class DropService extends AccessibilityService implements PanelView
         PanelView p = panel;
         p.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> { if (p == panel) drawn(); }));
         main.removeCallbacks(blank);
-        main.postDelayed(blank, 2000);
+        main.postDelayed(blank, ever || route == Glass.FLAT ? 2000 : 4000);
         Signals.time(this, status);
         panel.setStatus(status);
         main.removeCallbacks(quietNotes);
@@ -551,6 +553,7 @@ public final class DropService extends AccessibilityService implements PanelView
         main.removeCallbacks(blank);
         if (!up || drawn || panel.getVisibility() != View.VISIBLE) return;
         drawn = true;
+        ever |= route != Glass.FLAT;
         if (awake) wideAwake();
         if (covering) watcher.dismissTheirs();
         follow(500);
@@ -573,7 +576,8 @@ public final class DropService extends AccessibilityService implements PanelView
         drawer.start();
         Handler pictures = new Handler(drawer.getLooper());
         shot = new Shot(this, pictures, this::picture);
-        if (shot.able()) pictures.post(Shot::warm);
+        int now = Glass.route(this, shot.able());
+        if (now != Glass.FLAT) pictures.post(() -> Shot.warm(now));
         registerReceiver(saving, new IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), Context.RECEIVER_NOT_EXPORTED);
         SemBlur.watch(this, looks);
         able();

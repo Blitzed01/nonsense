@@ -54,6 +54,7 @@ final class Shot {
     private static final int GAP = 340;         // Android refuses a second picture within 333 ms
     private static final int LATE = 1500;       // no answer after so many ms: there will be none
     private static final int SLOW = 300;        // from here on a picture is worth a line in the log
+    private static final int HANGS = 1500;      // ms for one softened copy. A slow phone may need them for its first; a late picture just fades in
     private static final int COUNTS = 50;       // so many ms after leaveOut() the mark counts, should the phone not say so
     /** Less than this (Pics.moved) and nothing moves behind the panel. */
     static final float STILL = .5f;
@@ -342,16 +343,32 @@ final class Shot {
         return new Pics(fine, out.draw(node(w, h, 9 / 8f, half), w, h), out.draw(node(w, h, 27 / 8f, half), w, h), out.draw(node(w, h, 80 / 8f, half), w, h), big.getWidth(), big.getHeight());
     }
 
-    /** Draws one glass edge where nobody sees it, so that the first pull does not wait for the shader. Worker thread. */
-    static void warm() {
+    /**
+     * Softens a small picture and draws glass of every kind once where nobody sees it: the phone prepares a shader when it is first used, for each way of laying it over
+     * what is there, and the first pull should not wait for that. route: how the glass is made now, that comes first. Worker thread.
+     */
+    static void warm(int route) {
+        int n = 512;
         try {
-            Glass g = new Glass(ms -> { });
-            render(node(128, 128, 0, c -> {
-                g.begin(.62f, -2, -1, 1e6f, 2e6f, 1, 1);
-                g.card(c, Glass.CARD, 2, 2, 126, 126, 46, Look.CYAN, 1);
-                g.disc(c, 64, 64, 40, Glass.RING, 1);
-            }), 128, 128);
-        } catch (Exception | LinkageError e) {
+            Pics p = copies(render(node(n, n, 0, c -> c.drawColor(0xFF808080)), n, n), Shot::render);       // like the real one it has to lie on the graphics chip already
+            for (int r : route == Glass.LIVE ? new int[] {Glass.LIVE, Glass.PICTURE} : new int[] {Glass.PICTURE, Glass.LIVE}) {
+                Glass g = new Glass(ms -> { });
+                g.made(r);
+                g.size(n, 64);
+                g.show(p);
+                SystemClock.sleep(2);                   // at the very moment it comes a picture is not to be seen yet
+                render(node(n, n, 0, c -> {
+                    g.begin(0);
+                    if (r == Glass.PICTURE) g.backdrop(c, n, n, 1);
+                    g.darken(c, n, n, .5f, 1);
+                    for (float a : new float[] {1, .5f}) g.card(c, Glass.CARD, 8, 8, n - 8, n - 8, 46, Look.CYAN, a);       // at rest, and on its way
+                    g.disc(c, 128, 128, 64, Glass.RING, 1);
+                    g.lit(c, 384, 128, 64, 1, 0, true);
+                    g.words(c, 64, 256, 448, 320, 1);
+                    g.clear(c, n, 64, .5f, 1, 1);
+                }), n, n);
+            }
+        } catch (Exception | LinkageError | OutOfMemoryError e) {
             Trail.add("warm: " + e);
         }
     }
@@ -383,10 +400,10 @@ final class Shot {
                 result[0] = x;
                 done.countDown();
             });
-            if (!done.await(400, TimeUnit.MILLISECONDS)) throw new IllegalStateException("too slow");
+            if (!done.await(HANGS, TimeUnit.MILLISECONDS)) throw new IllegalStateException("too slow");
             if (result[0].getStatus() != HardwareBufferRenderer.RenderResult.SUCCESS) throw new IllegalStateException("status " + result[0].getStatus());
             try (SyncFence f = result[0].getFence()) {
-                f.await(Duration.ofMillis(400));
+                f.await(Duration.ofMillis(HANGS));
             }
             Bitmap out = Bitmap.wrapHardwareBuffer(b, SRGB);
             if (out == null) throw new IllegalStateException("no picture");
