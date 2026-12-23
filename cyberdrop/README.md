@@ -25,6 +25,20 @@ The key is made on first use. Keep it: Android accepts an update only if it is s
 
 If Android says "Restricted setting", open the app's info page, tap ⋮ and choose **Allow restricted settings**.
 
+## Glass
+
+With the switch **Glass** on the first page the cards are see-through: the screen behind them is blurred, their edges bend it and catch the light. Off, the panel is exactly that of version 1.0. The app takes the best way the phone allows:
+
+| Way | When |
+| --- | --- |
+| The phone's live blur | One UI lets an app use it. The phone blurs the screen itself, so what moves behind the glass should go on moving; whether it does over a live wallpaper is one of the questions of the check. |
+| A still picture | There is no live blur, or battery saver is on. The app takes a picture of the screen when the finger comes down and softens it itself; while something moves behind the panel, a newer one takes its place once a second. |
+| Solid cards | The phone is set to less transparency, or there is no live blur and the app may not look at the screen either. |
+
+The pictures exist only in memory and are gone when the panel closes.
+
+The button **Glass check** below the switch finds out which ways your phone really allows, for the dropdown and for a glass strip over the status bar that is still to come. It takes about two minutes: the app measures by itself, asks what you see, and ends with a report to copy. The report holds numbers, your answers and the app's own log, no notification texts. What the check finds is used at once; your eyes count more than the measurement.
+
 ## How it works
 
 | Part | Does |
@@ -33,6 +47,8 @@ If Android says "Restricted setting", open the app's info page, tap ⋮ and choo
 | `Watcher` | Notices when the phone's own dropdown opens anyway, for example from the home screen, and puts ours in its place. Knows when the phone is locked. |
 | `NoteService`, `NoteList`, `NoteCard`, `MediaCard` | Notifications and media controls. |
 | `Tiles`, `Signals` | The switches and the state they show. |
+| `Glass`, `SemBlur`, `Shot`, `Proof` | The glass: its edges, One UI's live blur, the pictures of the screen, and whether the blur is really there. |
+| `GlassCheck`, `Trial`, `Findings` | The glass check: its page, its test windows, what it found out. |
 | `Shell`, `ShellService` | What only the shell user may do, through Shizuku. |
 | `Setup`, `MainActivity`, `EditActivity` | Setup, options and the tile editor. |
 | `import_kit.py` | Turns the kit's icons and fonts into resources. |
@@ -40,6 +56,10 @@ If Android says "Restricted setting", open the app's info page, tap ⋮ and choo
 All sizes are those of the OnePlus 8T (1080 × 2400), scaled to the width of the screen.
 
 The app has no internet permission. Notification texts are only shown, never stored or logged.
+
+## Code of others
+
+`Glass.java`, shader `LENS`: the distance to a rounded box, the direction of its edge, the curve of the lens and the light along the edge come from [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Copyright 2025 Kyant, Apache License 2.0 ([text](licences/AndroidLiquidGlass.txt), also inside the APK). Changed: one radius for all corners, an outline and a line inside it, more lights, the panel's darkness, neon light around the card.
 
 ## Limits
 

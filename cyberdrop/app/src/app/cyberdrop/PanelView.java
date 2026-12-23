@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.media.session.MediaSession;
@@ -35,6 +36,10 @@ final class PanelView extends ViewGroup {
         void closed();
         /** A volume key, up 1 or down -1. */
         void volume(int way);
+        /** The phone refuses its live blur after all. */
+        default void noBlur() {}
+        /** A finger comes down on the open panel, or leaves it. */
+        default void touched(boolean on) {}
     }
 
     private static final int IDLE = 0, OPEN = 1, FULL = 2, SCROLL = 3, DEAD = 4;
@@ -47,6 +52,11 @@ final class PanelView extends ViewGroup {
     private final SliderView mirror;
     private final LevelView loud;
     private final Paint shade = new Paint(), top = new Paint(), bottom = new Paint();
+    private Glass glass;                    // only there once something is to be drawn as glass
+    private View frost = this;
+    private int route, softness = Glass.BLUR, softNow;
+    private boolean pour;
+    private float poured = 1;
     private final Spring opening = new Spring(340, .0008f, v -> { open = v; place(); });
     private final Spring filling = new Spring(400, .0008f, v -> { full = v; place(); });
     private final Spring mirroring = new Spring(700, .01f, v -> { alone = v; place(); });
@@ -102,10 +112,76 @@ final class PanelView extends ViewGroup {
         mirror.show(v);
     }
 
+    /** How the glass is made: Glass.FLAT, LIVE, PICTURE or CARDS; softness: radius of the live blur in pixels, 0 for none. */
+    void setGlass(int route, int softness, boolean pour) {
+        boolean on = route != Glass.FLAT;
+        this.route = route;
+        this.softness = softness;
+        this.pour = on && pour && SemBlur.hasGradient();
+        if (on && glass == null) glass = new Glass(this::postInvalidateDelayed);
+        if (on) {
+            glass.dim(dim);
+            glass.soft(softness);
+            glass.made(route);
+        }
+        card.setGlass(on);
+        list.setGlass(on);
+        mirror.setGlass(on);
+        if (route != Glass.LIVE || softness == 0) {
+            if (getVisibility() == VISIBLE && softNow > 0) soften(1); else noBlur();       // taken away for good once the panel is gone
+        }
+        place();
+    }
+
+    /** The colour a card has at its lightest; coloured texts and icons are chosen to be readable on it. */
+    int lightest() { return route == Glass.FLAT ? Look.PANEL : glass.lightest(); }
+
+    /** Where the live blur lives: in this view's window, or in one of its own below it. */
+    void setPane(View v) { frost = v; }
+
+    /** What lies behind the panel, or null. */
+    void setPicture(Shot.Pics p) {
+        if (glass == null) return;
+        glass.show(p);
+        invalidate();
+    }
+
+    /** What lies behind the panel moves. */
+    void restless() {
+        if (glass == null) return;
+        glass.moves();
+        invalidate();
+    }
+
+    Shot.Pics picture() { return glass == null ? null : glass.picture(); }
+
+    /** Fully open and as soft as it gets: only then can be seen whether the phone really draws its blur. */
+    boolean settled() { return open >= 1 && alone == 0 && softNow == softness && poured >= 1; }
+
+    /** The phone's live blur lies below this view, which never moves or fades itself. Set only when it changes, and never 0 while something of the panel can be seen. */
+    private void soften(int r) {
+        if (r != softness) r = Math.max(1, r / 4 * 4);
+        float to = pour ? Glass.fullTo(open) : 1;
+        if (r == softNow && to == poured) return;
+        softNow = r;
+        poured = to;
+        if (!(to >= 1 ? SemBlur.put(frost, r) : SemBlur.put(frost, r, Glass.ends(open), to, 180, false))) host.noBlur();
+    }
+
+    private void noBlur() {
+        if (softNow == 0) return;
+        softNow = 0;
+        SemBlur.none(frost);
+    }
+
     void setDim(float d) {
+        if (glass != null) glass.dim(d);
         dim = d;
         invalidate();
     }
+
+    /** How dark the open panel makes the screen, 0..1. */
+    float dim() { return dim; }
 
     /** Heights of the phone's own bars, and the middle of the camera hole from the top, 0 for none. In pixels. */
     void setInsets(int statusBar, int navigation, float hole) {
@@ -225,6 +301,8 @@ final class PanelView extends ViewGroup {
     }
 
     private void gone() {
+        if (softNow > 1) soften(1);                 // shut at once: nothing strong may stay behind
+        if (glass != null) glass.show(null);
         full = 0;
         scroll = 0;
         alone = 0;
@@ -237,6 +315,7 @@ final class PanelView extends ViewGroup {
         list.reset();
         place();
         host.closed();
+        post(() -> { if (getVisibility() != VISIBLE) noBlur(); });      // once the window is really gone
     }
 
     // ---- places
@@ -291,13 +370,16 @@ final class PanelView extends ViewGroup {
         mirror.setTranslationY(edge + up + h - U.dp(QsCard.sliderUp()) - mirror.getHeight() / 2f);
         mirror.setAlpha(alone);
         mirror.setVisibility(alone > 0 ? VISIBLE : INVISIBLE);
+        if (route == Glass.LIVE && softness > 0 && open > 0) soften(Math.round(softness * SemBlur.curve(open) * see));
         invalidate();
     }
 
     @Override protected void onDraw(Canvas c) {
         float see = 1 - alone;
         int w = getWidth(), h = getHeight();
-        shade.setColor(Math.round(255 * Math.max(dim * open, cover) * see) << 24);
+        float dark = Math.max(dim * (route == Glass.FLAT ? open : Glass.dusk(open)), cover) * see;
+        if (route == Glass.PICTURE && softness > 0) glass.backdrop(c, w, h, open * see);
+        shade.setColor(Math.round(255 * dark) << 24);
         c.drawRect(0, 0, w, h, shade);
         // the shadow below the black strip moves along with it
         top.setAlpha(Math.round(255 * see));
@@ -307,7 +389,35 @@ final class PanelView extends ViewGroup {
         c.restore();
         bottom.setAlpha(Math.round(255 * U.clamp01(open) * see));
         c.drawRect(0, h - U.dp(96), w, h, bottom);
+        if (route == Glass.FLAT || open <= 0) return;
+        float strip = head.getHeight() + head.getTranslationY(), radius = U.f(QsCard.RADIUS) + U.f(QsCard.LINE) / 2, listed = list.getAlpha();
+        float s = U.part(open, .35f, 1);
+        glass.begin(dark, strip, strip + U.dp(126), h - U.dp(96), h, see, s * s * (3 - 2 * s));
+        // the cards themselves draw only what stands on them
+        paper = c;
+        under = strip;
+        if (listed > 0) list.boxes(boxes);
+        float x = card.getLeft(), y = card.getTranslationY();
+        if (see > 0) {
+            glass.card(c, Glass.CARD, x, y, x + card.getWidth(), y + card.height(), radius, Look.CYAN, see);
+            card.discs(c, x, y, discs);
+        }
+        if (alone > 0) glass.card(c, Glass.ROW, x, mirror.getTranslationY(), x + mirror.getWidth(), mirror.getTranslationY() + mirror.getHeight(), U.dp(8), 0, alone);
+        paper = null;
     }
+
+    // onDraw makes nothing new: what it hands to the list and the card is made once
+    private Canvas paper;
+    private float under;
+    private final NoteList.Box boxes = this::box;
+    private final QsCard.Disc discs = this::disc;
+
+    private void box(RectF b, float a, boolean foot) {
+        float x = list.getLeft(), y = list.getTranslationY();
+        if (y + b.top < getHeight() && y + b.bottom > under) glass.card(paper, foot ? Glass.FOOT : Glass.CARD, x + b.left, y + b.top, x + b.right, y + b.bottom, foot ? U.dp(8) : U.f(QsCard.RADIUS) + U.f(QsCard.LINE) / 2, Look.CYAN, list.getAlpha() * a);
+    }
+
+    private void disc(float x, float y, float a) { glass.disc(paper, x, y, U.dp(TileView.DISC / 2), Glass.RING, (1 - alone) * a); }
 
     // ---- touch
 
@@ -328,6 +438,8 @@ final class PanelView extends ViewGroup {
             lowY = e.getY() > getHeight() - U.dp(56) ? e.getY() : 0;
         }
         if (speed != null) speed.addMovement(e);
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) host.touched(true);
+        if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) host.touched(false);
         if (e.getActionMasked() == MotionEvent.ACTION_MOVE) moved = true;
         if (e.getActionMasked() == MotionEvent.ACTION_UP && !moved) {
             // a flick can be so short that nothing was reported between its two ends
@@ -480,6 +592,7 @@ final class PanelView extends ViewGroup {
         }
 
         @Override public void setAuto(boolean on) { host.setAuto(on); }
+        @Override public void moved() { if (route != Glass.FLAT) invalidate(); }
 
         /** Only the slider stays while the brightness changes, so the screen behind can be judged. */
         @Override public void dragging(boolean on) {
@@ -504,6 +617,8 @@ final class PanelView extends ViewGroup {
         @Override public void clearAll(List<Note> notes) { host.clearAll(notes); }
         @Override public void manage() { host.manage(); }
         @Override public MediaCard media(MediaSession.Token t) { return host.media(t); }
+
+        @Override public void moved() { if (route != Glass.FLAT) invalidate(); }
 
         @Override public void resized() {
             float max = maxScroll();
@@ -544,7 +659,7 @@ final class PanelView extends ViewGroup {
 
         @Override protected void onDraw(Canvas c) {
             float o = U.f(QsCard.LINE) / 2, w = getWidth(), h = getHeight(), r = U.f(QsCard.RADIUS), cy = h / 2, s = U.dp(20), t = U.dp(2), x0 = U.dp(56), x1 = w - U.dp(22);
-            c.drawRoundRect(o, o, w - o, h - o, r, r, back);
+            c.drawRoundRect(o, o, w - o, h - o, r, r, back);           // solid, on glass too: it lies on the card's own texts
             c.drawRoundRect(o, o, w - o, h - o, r, r, line);
             icon.setBounds(Math.round(U.dp(20)), Math.round(cy - s / 2), Math.round(U.dp(20) + s), Math.round(cy + s / 2));
             icon.draw(c);

@@ -29,7 +29,11 @@ final class QsCard extends ViewGroup {
         void edit();
         void gear();
         void gearHeld();
+        /** Something the glass below this card depends on has changed. */
+        default void moved() {}
     }
+
+    interface Disc { void at(float x, float y, float a); }
 
     static final float LINE = 3, RADIUS = 33;                                   // 8T px
     private static final float QUICK_H = 230.4f, QUICK_Y = 83.9f, QUICK_X = 37, DATE_Y = 29.7f;       // dp
@@ -49,6 +53,7 @@ final class QsCard extends ViewGroup {
     private final List<TileView> tiles = new ArrayList<>();
     private int columns = 4, rows = 3;
     private float full, page;
+    private boolean glass;
     private final Spring turn = new Spring(420, .002f, v -> { page = v; place(); });
     private final int slop;
     private float downX, downY, startPage;
@@ -71,6 +76,28 @@ final class QsCard extends ViewGroup {
         gear.setOnLongClickListener(v -> { host.gearHeld(); return true; });
     }
 
+    /** The panel draws this card's back, outline and the discs of its switched-off tiles as glass. */
+    void setGlass(boolean on) {
+        glass = on;
+        slider.setGlass(on);
+        for (TileView v : tiles) v.setGlass(on);
+        invalidate();
+    }
+
+    /** A tile's look is changing. */
+    void moved() { host.moved(); }
+
+    /** The switched-off tiles, for the glass. x, y: where this card is. */
+    void discs(Canvas c, float x, float y, Disc d) {
+        c.save();
+        c.clipRect(x + U.f(LINE), y + U.f(LINE), x + getWidth() - U.f(LINE), y + height() - U.dp(SLIDER_UP) - U.dp(SliderView.ROW / 2));
+        for (int i = 0; i < tiles.size(); i++) {
+            TileView v = tiles.get(i);
+            if (v.getVisibility() == VISIBLE && v.off() > 0) d.at(x + v.getTranslationX() + v.getWidth() / 2f, y + v.getTranslationY() + U.dp(TileView.DISC / 2), v.off() * v.getAlpha());
+        }
+        c.restore();
+    }
+
     // ---- content
 
     void setTiles(List<Tile> list) {
@@ -81,6 +108,7 @@ final class QsCard extends ViewGroup {
             tiles.clear();
             for (Tile t : list) {
                 TileView v = new TileView(getContext(), t);
+                v.setGlass(glass);
                 v.setOnClickListener(x -> {
                     x.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
                     host.tile(t);
@@ -213,6 +241,7 @@ final class QsCard extends ViewGroup {
             fade(v, !near ? 0 : quick ? 1 : late);
             v.reach = (full > .5f ? pitch : quickPitch) / 2;
         }
+        host.moved();
         invalidate();
     }
 
@@ -220,8 +249,10 @@ final class QsCard extends ViewGroup {
 
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), h = height(), o = U.f(LINE) / 2, r = U.f(RADIUS);
-        c.drawRoundRect(o, o, w - o, h - o, r, r, back);
-        c.drawRoundRect(o, o, w - o, h - o, r, r, line);
+        if (!glass) {
+            c.drawRoundRect(o, o, w - o, h - o, r, r, back);
+            c.drawRoundRect(o, o, w - o, h - o, r, r, line);
+        }
         float a = 1 - U.part(full, 0, .8f);
         if (a > 0) {
             handle.setAlpha(Math.round(255 * a));

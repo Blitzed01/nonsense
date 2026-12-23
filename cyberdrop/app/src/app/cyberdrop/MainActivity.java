@@ -19,6 +19,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.function.IntConsumer;
 
 /** Setup and options. */
 public final class MainActivity extends Activity {
@@ -28,6 +29,8 @@ public final class MainActivity extends Activity {
     private Ui.Toggle on;
     private boolean working;
     private String drawn = "";
+    private TextView made;
+    private IntConsumer dark;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -40,7 +43,17 @@ public final class MainActivity extends Activity {
         Ui.clearOfBars(this, s, Ui.dp(this, 14));
         setContentView(s);
         fill();
+        backToCheck();
+        GlassCheck.giveBack(getApplicationContext());           // should a check have ended before it could
     }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        backToCheck();
+    }
+
+    /** The glass check sent the owner to the home screen, and from there the app's icon leads here: on with the check. */
+    private void backToCheck() { if (Findings.trip(this) && Findings.step(this) > 0) startActivity(new Intent(this, GlassCheck.class)); }
 
     @Override protected void onResume() {
         super.onResume();
@@ -83,10 +96,16 @@ public final class MainActivity extends Activity {
 
         setup = Ui.card(page);
 
+        LinearLayout g = Ui.card(page);
+        Ui.title(g, R.string.glass);
+        Ui.toggle(g, R.string.glass_use, 0, Prefs.glassy(this), this::glass);
+        g.addView(made = Ui.text(this, "", 13, Look.TEXT2, false));
+        g.addView(Ui.button(this, getString(R.string.check), false, () -> startActivity(new Intent(this, GlassCheck.class))), Ui.wide(this, 12));
+
         LinearLayout l = Ui.card(page);
         Ui.title(l, R.string.look);
         bar(l, R.string.size, Prefs.SIZE_MIN, Prefs.SIZE_MAX, Prefs.size(this), Prefs.SIZE);
-        bar(l, R.string.dim, 0, 100, Prefs.dim(this), Prefs.DIM);
+        dark = bar(l, R.string.dim, 0, 100, Prefs.dim(this, seeThrough()), Prefs.DIM);
         Ui.toggle(l, R.string.whole, R.string.whole_more, Prefs.whole(this), v -> Prefs.put(this, Prefs.WHOLE, v));
         Ui.toggle(l, R.string.replace, R.string.replace_more, Prefs.replace(this), v -> Prefs.put(this, Prefs.REPLACE, v));
 
@@ -101,17 +120,33 @@ public final class MainActivity extends Activity {
         n.addView(Ui.button(this, getString(R.string.report), false, this::report), Ui.wide(this, 14));
     }
 
-    private void bar(LinearLayout into, int name, int from, int to, int v, String key) {
+    /** Gives back what shows another value without a finger on it. */
+    private IntConsumer bar(LinearLayout into, int name, int from, int to, int v, String key) {
         TextView t = Ui.text(this, getString(name, v), 16, 0xFFFFFFFF, false);
         t.setPadding(0, Ui.dp(this, 8), 0, 0);
         into.addView(t);
-        into.addView(new Ui.Bar(this, from, to, v, (x, last) -> {
+        Ui.Bar b = new Ui.Bar(this, from, to, v, (x, last) -> {
             t.setText(getString(name, x));
             if (!last) return;
             Prefs.put(this, key, x);
+            if (key.equals(Prefs.DIM)) Prefs.put(this, Prefs.DIMMED, true);         // from now on exactly this, with glass and without
             if (DropService.running != null) DropService.running.renew();
-        }));
+        });
+        into.addView(b);
+        return x -> { if (b.show(x)) t.setText(getString(name, x)); };
     }
+
+    // ---- glass
+
+    /** Off is version 1.0 again: solid cards, and nothing of the glass runs. */
+    private void glass(boolean v) {
+        Prefs.put(this, Prefs.GLASS, v ? 0 : Glass.FLAT + 1);
+        if (DropService.running != null) DropService.running.renew();
+        check();
+    }
+
+    /** The panel is made of glass right now, or will be once the service runs. */
+    private boolean seeThrough() { return DropService.running == null ? Prefs.glassy(this) : DropService.running.route() != Glass.FLAT; }
 
     // ---- setup
 
@@ -119,6 +154,8 @@ public final class MainActivity extends Activity {
         boolean drop = DropService.running != null, notes = Setup.listens(this), writes = Setup.writes(this);
         int shell = Shell.state();
         state.setText(!Prefs.on(this) ? R.string.state_off : !drop || !notes || !writes ? R.string.state_missing : R.string.state_on);
+        made.setText(!Prefs.glassy(this) ? R.string.glass_off : drop ? DropService.running.way() : R.string.glass_waits);
+        dark.accept(Prefs.dim(this, seeThrough()));
         String now = drop + "," + notes + "," + writes + "," + Setup.secure(this) + "," + Setup.awake(this) + "," + Setup.codes(this) + "," + shell + "," + working;
         if (now.equals(drawn)) return;
         drawn = now;

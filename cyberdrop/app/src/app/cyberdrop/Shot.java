@@ -1,0 +1,364 @@
+package app.cyberdrop;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
+import android.graphics.Canvas;
+import android.graphics.ColorSpace;
+import android.graphics.HardwareBufferRenderer;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.RecordingCanvas;
+import android.graphics.RenderEffect;
+import android.graphics.RenderNode;
+import android.graphics.RuntimeShader;
+import android.graphics.Shader;
+import android.hardware.HardwareBuffer;
+import android.hardware.SyncFence;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.Display;
+import android.view.SurfaceControl;
+import android.view.View;
+import android.view.ViewTreeObserver;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+/**
+ * A picture of the screen behind the panel, asked for when the finger comes down, and four small softened copies of it.
+ * Nothing is ever stored: the full picture is given back at once, the copies go when the panel is closed.
+ */
+final class Shot {
+    static final class Pics {
+        /** Softness in screen pixels (sigma): about 2, 9, 27 and 80. Steps of three, so two of them can be mixed without a double image. */
+        final Bitmap fine, mid, soft, deep;
+        final int w, h;
+        /** How much the softest copy differs from the one before it, 0..255; -1 for the first since the panel was closed. */
+        float moved = -1;
+
+        Pics(Bitmap fine, Bitmap mid, Bitmap soft, Bitmap deep, int w, int h) {
+            this.fine = fine;
+            this.mid = mid;
+            this.soft = soft;
+            this.deep = deep;
+            this.w = w;
+            this.h = h;
+        }
+    }
+
+    private static final int GAP = 340;         // Android refuses a second picture within 333 ms
+    private static final int LATE = 1500;       // no answer after so many ms: there will be none
+    /** Less than this (Pics.moved) and nothing moves behind the panel. */
+    static final float STILL = .5f;
+    private static final ColorSpace SRGB = ColorSpace.get(ColorSpace.Named.SRGB);
+
+    private final AccessibilityService service;
+    private final Handler work, main = new Handler(Looper.getMainLooper());
+    private final Consumer<Pics> got;
+    private final boolean able;
+    private volatile int turn;
+    private long asked;
+    private int[] last;                         // the softest copy of the picture before; worker thread only
+    /** How many ms the phone needed for the last picture of look(). */
+    volatile int took;
+
+    /** got is called on the main thread. */
+    Shot(AccessibilityService s, Handler work, Consumer<Pics> got) {
+        service = s;
+        this.work = work;
+        this.got = got;
+        able = able(s);
+        if (!able) Trail.add("pictures: the phone does not allow them yet");
+    }
+
+    boolean able() { return able; }
+
+    /** What the phone itself goes by for the running service. */
+    static boolean able(AccessibilityService s) {
+        AccessibilityServiceInfo i = s.getServiceInfo();
+        return i != null && (i.getCapabilities() & AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) != 0;
+    }
+
+    /** Call it first thing when the finger comes down, before the panel is woken. own: the panel, so that it never sees itself; or null. */
+    void take(View own) {
+        if (!able) return;
+        int mine = ++turn;
+        long wait = asked + GAP - SystemClock.uptimeMillis();
+        if (asked != 0 && wait > 0) main.postDelayed(() -> { if (mine == turn) ask(mine, own); }, wait);
+        else ask(mine, own);
+    }
+
+    /** The panel is closed: whatever still arrives is thrown away. */
+    void drop() {
+        turn++;
+        work.post(() -> last = null);
+    }
+
+    /**
+     * The screen exactly as it is, panel included, a quarter as wide and in main memory. For checks only, from the main thread.
+     * got is called exactly once, on the worker or the main thread: with null when the phone refuses or does not answer.
+     */
+    void look(Consumer<Bitmap> got) {
+        if (!able) {
+            got.accept(null);
+            return;
+        }
+        turn++;                                 // no other picture meanwhile, and nothing left out: here the panel has to be seen
+        long wait = Math.max(asked == 0 ? 0 : asked + GAP - SystemClock.uptimeMillis(), left != null ? 50 : 0);
+        putBack();
+        if (wait > 0) {
+            main.postDelayed(() -> look(got), wait);
+            return;
+        }
+        long t0 = asked = SystemClock.uptimeMillis();
+        AtomicBoolean said = new AtomicBoolean();
+        Consumer<Bitmap> once = b -> { if (said.compareAndSet(false, true)) got.accept(b); };
+        main.postDelayed(() -> once.accept(null), LATE);
+        try {
+            service.takeScreenshot(Display.DEFAULT_DISPLAY, work::post, new AccessibilityService.TakeScreenshotCallback() {
+                @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
+                    int ms = (int) (SystemClock.uptimeMillis() - t0);
+                    Bitmap seen = null;
+                    try (HardwareBuffer b = r.getHardwareBuffer()) {
+                        Bitmap big = Bitmap.wrapHardwareBuffer(b, r.getColorSpace());
+                        if (big != null) seen = readable(quarter(big, Shot::render));
+                    } catch (Exception | LinkageError | OutOfMemoryError e) {
+                        Trail.add("look: " + e);
+                    }
+                    took = ms;
+                    once.accept(seen);
+                }
+
+                @Override public void onFailure(int code) {
+                    Trail.add("look refused: " + code);
+                    once.accept(null);
+                }
+            });
+        } catch (RuntimeException | LinkageError e) {
+            Trail.add("look: " + e);
+            once.accept(null);
+        }
+    }
+
+    static Bitmap readable(Bitmap b) { return b.copy(Bitmap.Config.ARGB_8888, false); }
+
+    private void ask(int mine, View own) {
+        long t0 = asked = SystemClock.uptimeMillis();
+        leaveOut(own);
+        try {
+            service.takeScreenshot(Display.DEFAULT_DISPLAY, work::post, new AccessibilityService.TakeScreenshotCallback() {
+                @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
+                    main.post(back);
+                    long t1 = SystemClock.uptimeMillis();
+                    Pics p = null;
+                    try (HardwareBuffer b = r.getHardwareBuffer()) {
+                        if (mine == turn) p = make(b, r.getColorSpace());
+                    } catch (Exception | LinkageError | OutOfMemoryError e) {
+                        Trail.add("picture: " + e);
+                    }
+                    Pics q = p;
+                    if (q == null) return;
+                    Trail.add("picture after " + (t1 - t0) + " + " + (SystemClock.uptimeMillis() - t1) + " ms");
+                    main.post(() -> { if (mine == turn) got.accept(q); });
+                }
+
+                @Override public void onFailure(int code) {
+                    main.post(back);
+                    Trail.add("picture refused: " + code);
+                }
+            });
+        } catch (RuntimeException | LinkageError e) {
+            back.run();
+            Trail.add("picture: " + e);
+        }
+    }
+
+    // ---- the panel's own surface is left out of the picture, only for that moment (hidden calls, see App.openHidden)
+
+    private boolean waiting;
+    private SurfaceControl left;
+    /** The picture is taken, or it never comes: the owner's own screenshots show the panel again. */
+    private final Runnable back = this::putBack;
+
+    private void leaveOut(View own) {
+        if (own == null) return;
+        waiting = true;
+        main.removeCallbacks(back);
+        main.postDelayed(back, 1000);
+        if (flag(surface(own))) return;
+        // the panel sleeps without a surface: the new one is marked just before its first frame
+        own.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                own.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (waiting) flag(surface(own));
+                return true;
+            }
+        });
+    }
+
+    private boolean flag(SurfaceControl s) {
+        if (s == null || !mark(s, true)) return false;
+        left = s;
+        return true;
+    }
+
+    private void putBack() {
+        waiting = false;
+        main.removeCallbacks(back);
+        if (left != null) mark(left, false);
+        left = null;
+    }
+
+    private static SurfaceControl surface(View v) {
+        try {
+            SurfaceControl s = v.getViewRootImpl() == null ? null : v.getViewRootImpl().getSurfaceControl();
+            return s != null && s.isValid() ? s : null;
+        } catch (LinkageError | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static boolean mark(SurfaceControl s, boolean on) {
+        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
+            if (!s.isValid()) return false;
+            t.setSkipScreenshot(s, on).apply();
+            return true;
+        } catch (LinkageError | RuntimeException e) {
+            Trail.add("skip flag: " + e);
+            return false;
+        }
+    }
+
+    // ---- the copies
+
+    /** Four reads, each the mean of 2 x 2 pixels: together exactly the mean of 4 x 4. */
+    private static final String QUARTER = """
+            uniform shader big;
+            vec4 main(vec2 p) {
+                vec2 q = p * 4.0;
+                return (big.eval(q + vec2(-1.0, -1.0)) + big.eval(q + vec2(1.0, -1.0)) + big.eval(q + vec2(-1.0, 1.0)) + big.eval(q + vec2(1.0, 1.0))) * 0.25;
+            }
+            """;
+    private static RuntimeShader quarter;
+
+    /** Worker thread only. */
+    private Pics make(HardwareBuffer buffer, ColorSpace space) throws Exception {
+        Bitmap big = Bitmap.wrapHardwareBuffer(buffer, space);
+        if (big == null) throw new IllegalStateException("no bitmap");
+        Pics p;
+        try {
+            p = copies(big, Shot::render);
+        } finally {
+            big.recycle();
+        }
+        int w = p.deep.getWidth(), h = p.deep.getHeight();
+        int[] before = last, now = new int[w * h];
+        readable(p.deep).getPixels(now, 0, w, 0, 0, w, h);
+        if (black(now, w)) return null;
+        last = now;
+        if (before != null) p.moved = moved(before, now);
+        return p;
+    }
+
+    /** Mean difference of two pictures, 0..255. */
+    static float moved(int[] a, int[] b) {
+        if (a.length != b.length) return 255;
+        long sum = 0;
+        for (int i = 0; i < a.length; i++) for (int s = 0; s < 24; s += 8) sum += Math.abs((a[i] >> s & 255) - (b[i] >> s & 255));
+        return sum / 3f / a.length;
+    }
+
+    /** A protected app (bank, copy-protected film) comes out black, only the phone's own bars are there. Then better no picture than black edges. */
+    static boolean black(int[] p, int w) {
+        int h = p.length / w;
+        for (int i = h * 12 / 100 * w; i < h * 88 / 100 * w; i++) if ((p[i] & 0xFCFCFC) != 0) return false;
+        return true;
+    }
+
+    interface Render { Bitmap draw(RenderNode n, int w, int h) throws Exception; }
+
+    private static Bitmap quarter(Bitmap big, Render out) throws Exception {
+        int w4 = (big.getWidth() + 3) / 4, h4 = (big.getHeight() + 3) / 4;
+        if (quarter == null) quarter = new RuntimeShader(QUARTER);
+        BitmapShader all = new BitmapShader(big, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+        all.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
+        quarter.setInputShader("big", all);
+        Paint p = new Paint();
+        p.setShader(quarter);
+        RenderNode n = node(w4, h4, 0, c -> c.drawRect(0, 0, w4, h4, p));
+        try {
+            return out.draw(n, w4, h4);
+        } finally {
+            // nothing may hold on to the full picture (18 MB) until the next pull
+            n.discardDisplayList();
+            quarter.setInputShader("big", new BitmapShader(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+        }
+    }
+
+    static Pics copies(Bitmap big, Render out) throws Exception {
+        Bitmap fine = quarter(big, out);
+        int w = (fine.getWidth() + 1) / 2, h = (fine.getHeight() + 1) / 2;
+        Consumer<Canvas> half = c -> {
+            c.scale(.5f, .5f);
+            c.drawBitmap(fine, 0, 0, new Paint(Paint.FILTER_BITMAP_FLAG));
+        };
+        return new Pics(fine, out.draw(node(w, h, 9 / 8f, half), w, h), out.draw(node(w, h, 27 / 8f, half), w, h), out.draw(node(w, h, 80 / 8f, half), w, h), big.getWidth(), big.getHeight());
+    }
+
+    /** Draws one glass edge where nobody sees it, so that the first pull does not wait for the shader. Worker thread. */
+    static void warm() {
+        try {
+            Glass g = new Glass(ms -> { });
+            render(node(128, 128, 0, c -> {
+                g.begin(.62f, -2, -1, 1e6f, 2e6f, 1, 1);
+                g.card(c, Glass.CARD, 2, 2, 126, 126, 46, Look.CYAN, 1);
+                g.disc(c, 64, 64, 40, Glass.RING, 1);
+            }), 128, 128);
+        } catch (Exception | LinkageError e) {
+            Trail.add("warm: " + e);
+        }
+    }
+
+    /** A drawing, softened by sigma (in its own pixels). RenderEffect counts in "radius": sigma = 0.57735 r + 0.5. */
+    private static RenderNode node(int w, int h, float sigma, Consumer<Canvas> drawing) {
+        RenderNode n = new RenderNode("glass");
+        n.setPosition(0, 0, w, h);
+        drawing.accept(n.beginRecording(w, h));
+        n.endRecording();
+        if (sigma <= .5f) return n;
+        float r = (sigma - .5f) / .57735f;
+        n.setRenderEffect(RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
+        RenderNode root = new RenderNode("glass root");
+        root.setPosition(0, 0, w, h);
+        RecordingCanvas c = root.beginRecording(w, h);
+        c.drawRenderNode(n);
+        root.endRecording();
+        return root;
+    }
+
+    /** Draws off the screen into a new picture that stays on the graphics chip. */
+    private static Bitmap render(RenderNode n, int w, int h) throws Exception {
+        try (HardwareBuffer b = HardwareBuffer.create(w, h, HardwareBuffer.RGBA_8888, 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT); HardwareBufferRenderer r = new HardwareBufferRenderer(b)) {
+            r.setContentRoot(n);
+            CountDownLatch done = new CountDownLatch(1);
+            HardwareBufferRenderer.RenderResult[] result = {null};
+            r.obtainRenderRequest().setColorSpace(SRGB).draw(Runnable::run, x -> {
+                result[0] = x;
+                done.countDown();
+            });
+            if (!done.await(400, TimeUnit.MILLISECONDS)) throw new IllegalStateException("too slow");
+            if (result[0].getStatus() != HardwareBufferRenderer.RenderResult.SUCCESS) throw new IllegalStateException("status " + result[0].getStatus());
+            try (SyncFence f = result[0].getFence()) {
+                f.await(Duration.ofMillis(400));
+            }
+            Bitmap out = Bitmap.wrapHardwareBuffer(b, SRGB);
+            if (out == null) throw new IllegalStateException("no picture");
+            return out;
+        }
+    }
+}

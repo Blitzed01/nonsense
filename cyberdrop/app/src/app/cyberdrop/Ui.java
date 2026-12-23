@@ -158,6 +158,14 @@ final class Ui {
             slop = ViewConfiguration.get(c).getScaledTouchSlop();
         }
 
+        /** Another value, not by a finger. False while one is on it, or when it is there already. */
+        boolean show(int n) {
+            if (n == v || drag) return false;
+            v = n;
+            invalidate();
+            return true;
+        }
+
         private float edge() { return dp(getContext(), 9); }
 
         @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), dp(getContext(), 40)); }
@@ -188,6 +196,7 @@ final class Ui {
                 changed.to(v, last);
                 invalidate();
             }
+            if (last) drag = false;
             return true;
         }
     }

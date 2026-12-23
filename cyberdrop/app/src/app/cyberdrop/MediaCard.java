@@ -35,6 +35,7 @@ final class MediaCard extends ViewGroup {
     private float rate, seekTo;
     private Bitmap cover;
     private int tint = Look.PANEL;
+    private boolean glass;
     private final TextPaint name = new TextPaint(Paint.ANTI_ALIAS_FLAG), big = new TextPaint(Paint.ANTI_ALIAS_FLAG), small = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint back = new Paint(), art = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG), bar = Look.fill(0);
     private final Drawable arrow, play, pause;
@@ -82,7 +83,7 @@ final class MediaCard extends ViewGroup {
         note = n;
         if (n.icon != null) {
             n.icon = n.icon.mutate();
-            Look.tint(n.icon, n.color == 0 ? Look.NOTE_TEXT : NoteCard.Contrast.readable(n.color, Look.PANEL, 3f));
+            Look.tint(n.icon, n.color == 0 ? Look.NOTE_TEXT : NoteCard.Contrast.readable(n.color, Look.under, 3f));
         }
         data(control.getMetadata());
         state(control.getPlaybackState());
@@ -122,6 +123,12 @@ final class MediaCard extends ViewGroup {
             if (!TextUtils.isEmpty(s)) return s;
         }
         return null;
+    }
+
+    /** Lies on glass: the colour of the cover becomes a film on it. */
+    void setGlass(boolean on) {
+        glass = on;
+        invalidate();
     }
 
     /** The cover's mean colour, dark enough to write on. */
@@ -198,7 +205,7 @@ final class MediaCard extends ViewGroup {
 
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), pad = U.dp(NoteCard.PAD), cy = U.dp(NoteCard.HEAD_Y), top = U.dp(47), size = U.f(COVER);
-        back.setColor(tint);
+        back.setColor(glass ? Look.alpha(tint, tint == Look.PANEL ? 0 : .55f) : tint);
         c.drawRect(0, 0, w, getHeight(), back);
         if (note != null && note.icon != null) {
             int s = U.idp(NoteCard.ICON), y = Math.round(cy - s / 2f);

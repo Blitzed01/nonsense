@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.cyberdrop" android:versionCode="1" android:versionName="1.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.cyberdrop" android:versionCode="2" android:versionName="1.1">
     <!-- 28 on purpose: from 29 on an app may no longer switch Wi-Fi, Bluetooth and the like, or close the phone's own dropdown. -->
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="28" />
 
@@ -7,6 +7,9 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- only for the strip in the glass check: Shizuku lends them for a minute. The panel itself does not need them -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.SYSTEM_APPLICATION_OVERLAY" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -44,6 +47,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- it measures on the whole screen, so not beside another app -->
+        <activity android:name=".GlassCheck" android:exported="false" android:launchMode="singleTask" android:screenOrientation="portrait" android:resizeableActivity="false" />
         <activity android:name=".EditActivity" android:exported="false" android:launchMode="singleTask" />
         <!-- never started anew while somebody types -->
         <activity android:name=".ReplyActivity" android:exported="false" android:theme="@style/Reply" android:taskAffinity="" android:excludeFromRecents="true" android:launchMode="singleInstance"

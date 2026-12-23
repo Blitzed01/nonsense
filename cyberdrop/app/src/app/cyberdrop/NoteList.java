@@ -28,6 +28,8 @@ final class NoteList extends ViewGroup {
         void dismiss(Note n);
         void clearAll(List<Note> notes);
         void manage();
+        /** Something the glass below the list depends on has changed. */
+        default void moved() {}
         /** The list became longer or shorter. */
         void resized();
         MediaCard media(MediaSession.Token t);
@@ -66,7 +68,7 @@ final class NoteList extends ViewGroup {
     private final Foot foot;
     private float footY, footY0, footY1, total;
     private ValueAnimator move;
-    private boolean animateNext, settled;
+    private boolean animateNext, settled, glass;
     private int swipeSlop;
     // the row being swiped away
     private Row swiped;
@@ -81,6 +83,39 @@ final class NoteList extends ViewGroup {
         setWillNotDraw(false);
         if (android.os.Build.VERSION.SDK_INT >= 35) setContentSensitivity(CONTENT_SENSITIVITY_SENSITIVE);
         addView(foot = new Foot(c));
+    }
+
+    /** foot: a small one below the words at the end of the list, which otherwise lie on the darkened app itself. */
+    interface Box { void at(RectF b, float a, boolean foot); }
+
+    /** The panel draws the boxes as glass; rows draw only what stands on them. */
+    void setGlass(boolean on) {
+        glass = on;
+        between.setColor(on ? Glass.BETWEEN : Look.BETWEEN);
+        for (Row r : rows) clear(r.view);
+        invalidate();
+    }
+
+    private void clear(View v) {
+        if (v instanceof NoteCard) ((NoteCard) v).setGlass(glass);
+        else if (v instanceof MediaCard) ((MediaCard) v).setGlass(glass);
+    }
+
+    /** Every box as it stands right now, for the glass. */
+    void boxes(Box to) {
+        asking = to;
+        sections(answer);
+        foot.boxes(to);
+        asking = null;
+    }
+
+    private Box asking;
+    private final Each answer = this::answer;       // made once: this runs in every frame
+
+    private void answer(RectF b, int from, int last) {
+        float a = 0;
+        for (int i = from; i <= last; i++) a = Math.max(a, rows.get(i).alpha);
+        asking.at(b, a, false);
     }
 
     // ---- content
@@ -144,6 +179,7 @@ final class NoteList extends ViewGroup {
         Row r = byId.get(id);
         if (r == null) {
             r = new Row(make.get(), id);
+            clear(r.view);
             byId.put(id, r);
             addView(r.view, 0);
         }
@@ -324,6 +360,7 @@ final class NoteList extends ViewGroup {
             r.view.setAlpha(r.alpha * fadeOf(r));
         }
         foot.setTranslationY(footY);
+        host.moved();
         invalidate();
     }
 
@@ -358,9 +395,11 @@ final class NoteList extends ViewGroup {
             back.setAlpha(Math.round(255 * a));
             line.setAlpha(Math.round(255 * a));
             b.inset(o, o);
-            c.drawRoundRect(b, rad, rad, back);
+            if (!glass) c.drawRoundRect(b, rad, rad, back);
+            float in = glass ? o : 0;               // coloured rows leave the outline free, which lies below them now
+            b.inset(in, in);
             clip.rewind();
-            clip.addRoundRect(b, rad, rad, Path.Direction.CW);
+            clip.addRoundRect(b, rad - in, rad - in, Path.Direction.CW);
             c.save();
             c.clipPath(clip);
             for (int i = from; i <= to; i++) {
@@ -372,7 +411,7 @@ final class NoteList extends ViewGroup {
                 c.restore();
             }
             c.restore();
-            c.drawRoundRect(b, rad, rad, line);
+            if (!glass) c.drawRoundRect(b, rad, rad, line);
         });
         for (Row r : gone) {
             c.save();
@@ -571,6 +610,8 @@ final class NoteList extends ViewGroup {
     private final class Foot extends ViewGroup {
         private final NoteCard.ActionView manage, clear;
         private final TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final String nothing;
+        private final float wide;
         private boolean empty;
 
         Foot(Context c) {
@@ -584,6 +625,23 @@ final class NoteList extends ViewGroup {
             p.setTextSize(U.dp(14));
             p.setColor(0xFFFFFFFF);
             p.setTextAlign(Paint.Align.CENTER);
+            nothing = c.getString(R.string.no_notifications);
+            wide = p.measureText(nothing);
+        }
+
+        /** On glass: a pane below each word, as large as the light under a finger. */
+        void boxes(Box to) {
+            if (empty) {
+                pane(to, (getWidth() - wide) / 2 - U.dp(16), (getWidth() + wide) / 2 + U.dp(16), getHeight() / 2f - U.dp(18), getHeight() / 2f + U.dp(18));
+                return;
+            }
+            pane(to, manage.getLeft(), manage.getRight(), U.dp(6), getHeight() - U.dp(6));
+            if (clear.getVisibility() == VISIBLE) pane(to, clear.getLeft(), clear.getRight(), U.dp(6), getHeight() - U.dp(6));
+        }
+
+        private void pane(Box to, float l, float r, float t, float b) {
+            box.set(l, footY + t, r, footY + b);
+            to.at(box, 1, true);
         }
 
         void set(boolean empty, boolean canClear) {
@@ -608,7 +666,7 @@ final class NoteList extends ViewGroup {
         }
 
         @Override protected void onDraw(Canvas c) {
-            if (empty) c.drawText(getContext().getString(R.string.no_notifications), getWidth() / 2f, getHeight() / 2f - (p.ascent() + p.descent()) / 2, p);
+            if (empty) c.drawText(nothing, getWidth() / 2f, getHeight() / 2f - (p.ascent() + p.descent()) / 2, p);
         }
     }
 }

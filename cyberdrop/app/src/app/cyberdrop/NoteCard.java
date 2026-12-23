@@ -49,6 +49,8 @@ class NoteCard extends ViewGroup {
     Note note;
     boolean open, groupOpen, guts;
     private final TextPaint name = new TextPaint(Paint.ANTI_ALIAS_FLAG), titleP = new TextPaint(Paint.ANTI_ALIAS_FLAG), textP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private boolean glass;
+    private final Paint film = new Paint();
     private final Paint back = new Paint(), bar = Look.fill(0), press = Look.fill(0x18FFFFFF), round = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Drawable arrow;
     private int strong, soft, accent;
@@ -97,10 +99,10 @@ class NoteCard extends ViewGroup {
         back.setColor(bg);
         strong = dark ? Look.NOTE_TITLE : 0xDE000000;
         soft = n.colorized ? (dark ? 0xDDFFFFFF : 0xC0000000) : Look.NOTE_TEXT;
-        accent = n.colorized ? strong : n.color == 0 ? Look.CYAN : Contrast.readable(n.color, Look.PANEL, 4f);
+        accent = n.colorized ? strong : n.color == 0 ? Look.CYAN : Contrast.readable(n.color, Look.under, 4f);
         if (n.icon != null) {
             n.icon = n.icon.mutate();
-            Look.tint(n.icon, n.colorized ? strong : n.color == 0 ? soft : Contrast.readable(n.color, Look.PANEL, 3f));
+            Look.tint(n.icon, n.colorized ? strong : n.color == 0 ? soft : Contrast.readable(n.color, Look.under, 3f));
         }
         Look.tint(arrow, strong);
         remoteFailed = false;
@@ -127,6 +129,12 @@ class NoteCard extends ViewGroup {
     }
 
     int backColor() { return back.getColor(); }
+
+    /** Lies on glass: draws no back of its own; a colour the app asked for becomes a film. */
+    void setGlass(boolean on) {
+        glass = on;
+        invalidate();
+    }
 
     // ---- building
 
@@ -259,7 +267,7 @@ class NoteCard extends ViewGroup {
     }
 
     private void addActions() {
-        for (Note.Action a : note.actions) addButton(a.title, a.color != 0 ? Contrast.readable(a.color, back.getColor(), 3.5f) : accent, v -> host.act(note, a, this));
+        for (Note.Action a : note.actions) addButton(a.title, a.color != 0 ? Contrast.readable(a.color, back.getColor() == Look.PANEL ? Look.under : back.getColor(), 3.5f) : accent, v -> host.act(note, a, this));
     }
 
     private void addButton(CharSequence t, int color, OnClickListener l) {
@@ -312,7 +320,7 @@ class NoteCard extends ViewGroup {
         if (v instanceof TextView) {
             TextView t = (TextView) v;
             int c = t.getCurrentTextColor();
-            if (Contrast.ratio(c | 0xFF000000, Look.PANEL) < 3) t.setTextColor(Contrast.readable(c, Look.PANEL, 7));
+            if (Contrast.ratio(c | 0xFF000000, Look.under) < 3) t.setTextColor(Contrast.readable(c, Look.under, 7));
         } else if (v instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) lighten(((ViewGroup) v).getChildAt(i));
         }
@@ -425,7 +433,12 @@ class NoteCard extends ViewGroup {
 
     @Override protected void onDraw(Canvas c) {
         float w = getWidth(), pad = U.dp(PAD), cy = U.dp(HEAD_Y);
-        c.drawRect(0, 0, w, getHeight(), back);
+        if (!glass) {
+            c.drawRect(0, 0, w, getHeight(), back);
+        } else if (note.colorized && note.color != 0) {
+            film.setColor(Look.alpha(back.getColor(), strong == Look.NOTE_TITLE ? .66f : 1));      // dark writing would drown on dark glass: such a row stays solid
+            c.drawRect(0, 0, w, getHeight(), film);
+        }
         if (isPressed()) c.drawRect(0, 0, w, getHeight(), press);
         if (note.icon != null) {
             int s = U.idp(ICON), x = Math.round(pad), y = Math.round(cy - s / 2f);

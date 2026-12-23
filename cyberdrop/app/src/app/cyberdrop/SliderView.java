@@ -28,7 +28,7 @@ final class SliderView extends View {
     private final Paint rest = Look.fill(Look.TRACK), full = Look.fill(Look.YELLOW), back = Look.fill(Look.PANEL);
     private final Drawable low, medium, high, autoOn, autoOff;
     private final int slop;
-    private boolean touched, drag, onAuto, card;
+    private boolean touched, drag, onAuto, card, glass;
     private float value, downX;
 
     SliderView(Context c, Level level) {
@@ -47,6 +47,13 @@ final class SliderView extends View {
     /** Draws its own background: the row shown alone while the finger is on the slider. */
     void setCard(boolean on) { card = on; }
 
+    /** Lies on glass; the panel also draws that background as glass. */
+    void setGlass(boolean on) {
+        glass = on;
+        rest.setColor(on ? Glass.GROOVE : Look.TRACK);
+        invalidate();
+    }
+
     /** A finger came down on the track. Sideways it moves the knob, up or down it is meant for the panel. */
     boolean touched() { return touched; }
 
@@ -61,7 +68,7 @@ final class SliderView extends View {
 
     @Override protected void onDraw(Canvas c) {
         float cy = getHeight() / 2f, h = U.dp(TRACK / 2), l = left(), r = right(), x = U.lerp(l, r, value);
-        if (card) c.drawRoundRect(0, 0, getWidth(), getHeight(), U.dp(8), U.dp(8), back);
+        if (card && !glass) c.drawRoundRect(0, 0, getWidth(), getHeight(), U.dp(8), U.dp(8), back);
         icon(c, value < .33f ? low : value < .67f ? medium : high, U.f(3) + U.dp(EDGE), cy);
         icon(c, level.auto() ? autoOn : autoOff, getWidth() - U.f(3) - U.dp(EDGE + ICON), cy);
         c.drawRoundRect(l, cy - h, r, cy + h, h, h, rest);

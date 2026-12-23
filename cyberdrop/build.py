@@ -77,7 +77,9 @@ def main():
     run('javac', '--release', '17', '-nowarn', '-proc:none', '-cp', os.pathsep.join(map(str, [lib / 'android-17.jar', *jars])), '-d', new / 'cls', *(app / 'src').rglob('*.java'), *(new / 'gen').rglob('*.java'))
     java_home = pathlib.Path(shutil.which('javac')).resolve().parents[1]
     run('java', '-cp', lib / 'r8.jar', 'com.android.tools.r8.D8', '--release', '--min-api', '34', '--lib', lib / 'android-17.jar', '--lib', java_home, '--output', new / 'dex', *(new / 'cls').rglob('*.class'), *jars)
-    with zipfile.ZipFile(new / 'app.apk', 'a', zipfile.ZIP_STORED) as z: z.write(new / 'dex' / 'classes.dex', 'classes.dex')
+    with zipfile.ZipFile(new / 'app.apk', 'a', zipfile.ZIP_STORED) as z:
+        z.write(new / 'dex' / 'classes.dex', 'classes.dex')
+        for f in sorted((HERE / 'licences').iterdir()): z.write(f, 'licences/' + f.name)       # whoever gets the app gets them too
     run('zipalign', '-f', '-p', '4', new / 'app.apk', new / 'aligned.apk')
 
     word = os.environ.get('KEY_PASSWORD', 'cyberdrop')

@@ -3,7 +3,9 @@ package app.cyberdrop;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.text.Layout;
 import android.text.StaticLayout;
@@ -28,6 +30,8 @@ final class TileView extends View {
     private CharSequence labelText = "";
     private float labelAlpha = 1f, on, off = 1f, down;
     private final int slop;
+    private boolean glass;
+    private Paint rim;
     private int iconRes, iconColor, shownState = -1;
     private Drawable icon;
     private ValueAnimator fade, pulse;
@@ -44,6 +48,21 @@ final class TileView extends View {
         setFocusable(true);
         show(false);
     }
+
+    /** The panel draws the switched-off disc as glass below this view; the lit one gets a glass rim. */
+    void setGlass(boolean on) {
+        if (glass == on) return;
+        glass = on;
+        if (on && rim == null) {
+            rim = Look.line(0xFFFFFFFF, U.f(2.2f));
+            rim.setShader(new LinearGradient(0, 0, 0, U.dp(DISC), new int[] {0xB0FFFFFF, 0x00FFFFFF, 0x00FFFFFF, 0x70FFFFFF}, new float[] {0, .32f, .72f, 1}, Shader.TileMode.CLAMP));
+        }
+        shownState = -1;
+        show(false);
+    }
+
+    /** How much of the switched-off look is there. */
+    float off() { return tile.state == Tile.NONE ? off * .35f : off; }
 
     /** 0: only the disc is drawn, 1: the name too. */
     void setLabelAlpha(float a) {
@@ -65,7 +84,7 @@ final class TileView extends View {
             iconRes = tile.icon;
             icon = Look.icon(getContext(), iconRes, iconColor);
         }
-        int color = state == Tile.ON ? Look.TILE_ICON_ON : state == Tile.OFF ? Look.TILE_ICON_OFF : Look.TILE_ICON_NONE;
+        int color = state == Tile.ON ? Look.TILE_ICON_ON : state == Tile.OFF ? Look.TILE_ICON_OFF : glass ? 0x7300F0FF : Look.TILE_ICON_NONE;
         if (state != shownState) {
             shownState = state;
             final float on0 = on, off0 = off, on1 = state == Tile.ON ? 1 : 0, off1 = 1 - on1;
@@ -80,6 +99,7 @@ final class TileView extends View {
                     off = U.lerp(off0, off1, f);
                     setIconColor(Look.mix(c0, color, f));
                     invalidate();
+                    if (glass && getParent() instanceof QsCard) ((QsCard) getParent()).moved();
                 });
                 fade.start();
             } else {
@@ -143,13 +163,17 @@ final class TileView extends View {
 
     @Override protected void onDraw(Canvas c) {
         float cx = getWidth() / 2f, cy = U.dp(DISC / 2), r = U.dp(DISC / 2), half = U.dp(ICON / 2);
-        if (off > 0) {
+        if (off > 0 && !glass) {
             ring.setAlpha(Math.round(255 * off));
             c.drawCircle(cx, cy, r - ring.getStrokeWidth() / 2, ring);
         }
         if (on > 0) {
             disc.setAlpha(Math.round(255 * on));
             c.drawCircle(cx, cy, r, disc);
+            if (glass) {
+                rim.setAlpha(Math.round(255 * on));
+                c.drawCircle(cx, cy, r - rim.getStrokeWidth() / 2, rim);
+            }
         }
         if (down > 0) c.drawCircle(cx, cy, r, press);
         if (icon != null) {

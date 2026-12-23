@@ -21,6 +21,9 @@ final class Look {
 
     static final Interpolator STANDARD = new PathInterpolator(.4f, 0f, .3f, 1f), AUXILIARY = new PathInterpolator(.33f, 0f, .67f, 1f);
 
+    /** What texts and icons with colours of their own have to be readable on. */
+    static int under = PANEL;
+
     private static Typeface light, regular, medium;
 
     private Look() {}

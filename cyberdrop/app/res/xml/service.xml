@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Asks for windows only: no typed text, no key presses, no gestures. -->
+<!-- Asks for windows only: no typed text, no key presses, no gestures. Pictures of the screen are only for the glass: taken when the panel opens, never stored. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowsChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
+    android:canTakeScreenshot="true"
     android:notificationTimeout="0"
     android:settingsActivity="app.cyberdrop.MainActivity"
     android:description="@string/service_about" />
