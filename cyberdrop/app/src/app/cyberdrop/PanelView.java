@@ -1,5 +1,6 @@
 package app.cyberdrop;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -44,6 +45,7 @@ final class PanelView extends ViewGroup {
 
     private static final int IDLE = 0, OPEN = 1, FULL = 2, SCROLL = 3, DEAD = 4;
     private static final float LIST_GAP = 12.5f;       // 8T px between the card and the notifications
+    private static final float BORN = 2.1f, MELT = 150;       // so much stronger is the bent edge at first; over so many pixels of a screen 1440 wide the cards flow into one another
 
     private final Host host;
     private final HeadView head;
@@ -72,7 +74,7 @@ final class PanelView extends ViewGroup {
     private boolean onCard, onList, tap, moved;
     private VelocityTracker speed;
     // the first swipe, driven by the strip over the status bar
-    private boolean pulling, both;
+    private boolean pulling, both, swept;       // swept: the light has run over the cards since the panel was last away
     private float shadedAt;
 
     PanelView(Context c, Host host) {
@@ -118,7 +120,7 @@ final class PanelView extends ViewGroup {
         this.route = route;
         this.softness = softness;
         this.pour = on && pour && SemBlur.hasGradient();
-        if (on && glass == null) glass = new Glass(this::postInvalidateDelayed);
+        if (on && glass == null) glass = new Glass(this::again);
         if (on) {
             glass.soft(softness);
             glass.made(route == Glass.PICTURE && softness == 0 ? Glass.CARDS : route);         // nothing soft wanted between the cards
@@ -271,6 +273,7 @@ final class PanelView extends ViewGroup {
         filling.stop();
         open = 1;
         full = whole ? 1 : 0;
+        swept = true;
         place();
         host.going(true);
     }
@@ -374,6 +377,11 @@ final class PanelView extends ViewGroup {
         mirror.setAlpha(alone);
         mirror.setVisibility(alone > 0 ? VISIBLE : INVISIBLE);
         if (route == Glass.LIVE && softness > 0 && open > 0) soften(Math.round(softness * SemBlur.curve(open) * see));
+        if (open < .2f) swept = false;
+        else if (open > .62f && !swept) {
+            swept = true;
+            if (route != Glass.FLAT && ValueAnimator.areAnimatorsEnabled()) glass.sweep();
+        }
         invalidate();
     }
 
@@ -402,6 +410,7 @@ final class PanelView extends ViewGroup {
     /** On glass the panel draws all panes, from the top down so that each throws its shadow on the one above; the cards themselves draw only what stands on them. */
     private void panes(Canvas c, int w, int h, float see) {
         glass.begin(cover);
+        flow();
         if (route == Glass.PICTURE && softness > 0) glass.backdrop(c, w, h, open * see);
         glass.darken(c, w, h, dark(), U.clamp01(open) * see);
         float x = card.getLeft(), y = card.getTranslationY();
@@ -413,10 +422,38 @@ final class PanelView extends ViewGroup {
         paper = null;
     }
 
+    /** The glass wants another frame: the very next one, or one so many ms from now. */
+    private void again(long ms) {
+        if (ms > 0) postInvalidateDelayed(ms);
+        else postInvalidateOnAnimation();
+    }
+
+    /** While the panel opens its glass is alive: the edges bend strongly at first and settle, and the cards come as one sheet that parts on the last stretch. */
+    private void flow() {
+        if (open >= 1 || !ValueAnimator.areAnimatorsEnabled()) return;
+        float melt = MELT * (1 - U.smooth(U.part(open, .55f, .98f)));
+        pieces = 0;
+        if (melt > 1) {
+            sheet[pieces++] = card.getTranslationY();
+            sheet[pieces++] = card.getTranslationY() + card.height();
+            list.boxes(cards);
+        }
+        glass.flow(U.lerp(BORN, 1, Look.EASE.getInterpolation(U.clamp01(open))), melt, sheet, pieces);
+    }
+
+    private void piece(RectF b, float a, boolean foot, int cover, float share, float from, float to) {
+        float y = list.getTranslationY();
+        if (foot || pieces == sheet.length || sheet[pieces - 2] == y + b.top) return;           // several players lie in one card
+        sheet[pieces++] = y + b.top;
+        sheet[pieces++] = y + b.bottom;
+    }
+
     // onDraw makes nothing new: what it hands to the list and the card is made once
     private Canvas paper;
-    private final NoteList.Box boxes = this::box;
+    private final NoteList.Box boxes = this::box, cards = this::piece;
     private final QsCard.Disc discs = this::disc;
+    private final float[] sheet = new float[40];        // upper and lower edge of every card, from the top down
+    private int pieces;
 
     private void box(RectF b, float a, boolean foot, int cover, float share, float from, float to) {
         float x = list.getLeft(), y = list.getTranslationY(), far = U.f(60);        // as far as a shadow reaches onto the screen
@@ -434,10 +471,12 @@ final class PanelView extends ViewGroup {
         if (part) paper.restore();
     }
 
-    private void disc(float x, float y, float there, float on, float a) {
-        float r = U.dp(TileView.DISC / 2), see = (1 - alone) * a;
-        if (on < 1) glass.disc(paper, x, y, r, Glass.RING, see * there);
-        if (on > 0) glass.lit(paper, x, y, r, see * on);
+    private void disc(float x, float y, float there, float on, float a, float held, float touchX, float touchY) {
+        float r = U.dp(TileView.DISC / 2) * (1 + TileView.GROWS * held), see = (1 - alone) * a;
+        boolean below = on < 1 || held > 0;
+        // its ring goes while the lit look comes, and gets brighter under a finger
+        if (below) glass.disc(paper, x, y, r, Look.alpha(held > 0 ? Look.mix(Glass.RING, Glass.HELD, held) : Glass.RING, 1 - on), see * there, on, held, touchX, touchY);
+        if (on > 0) glass.lit(paper, x, y, r, see * on, held, !below);
     }
 
     /** On glass the cards that are scrolled up melt away below the clock, words and all. */
@@ -447,6 +486,9 @@ final class PanelView extends ViewGroup {
     }
 
     // ---- touch
+
+    /** On glass everything answers the finger at once, except the messages: their list scrolls and says so itself. */
+    @Override public boolean shouldDelayChildPressedState() { return route == Glass.FLAT; }
 
     private void anchor(MotionEvent e) {
         downX = e.getX();

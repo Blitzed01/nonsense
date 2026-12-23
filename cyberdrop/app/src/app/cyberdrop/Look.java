@@ -21,7 +21,7 @@ final class Look {
     /** The same on glass, where thin grey writing is harder to read; and the empty part of a progress bar there. */
     static final int GLASS_TITLE = 0xEDFFFFFF, GLASS_TEXT = 0xD1FFFFFF, GLASS_TRACK = 0x4EFFFFFF;
 
-    static final Interpolator STANDARD = new PathInterpolator(.4f, 0f, .3f, 1f), AUXILIARY = new PathInterpolator(.33f, 0f, .67f, 1f);
+    static final Interpolator STANDARD = new PathInterpolator(.4f, 0f, .3f, 1f), AUXILIARY = new PathInterpolator(.33f, 0f, .67f, 1f), EASE = new PathInterpolator(.05f, .7f, .1f, 1f);
 
     /** What texts and icons with colours of their own have to be readable on. */
     static int under = PANEL;

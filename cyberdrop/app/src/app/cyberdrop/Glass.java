@@ -39,6 +39,8 @@ final class Glass {
         float rim = .75f, gloss, lift, tint;
         /** Width of the outline, the light it throws around the pane, and the shadow. */
         float line = 4, neon = .16f, shade = .45f;
+        /** Goes along with the panel: the edge that is strong at first, the light that runs over everything once. */
+        boolean lively = true;
     }
 
     static final Kind CARD = new Kind(), DISC = new Kind(), LIT = new Kind(), ROW = new Kind(), FOOT = new Kind();
@@ -68,11 +70,13 @@ final class Glass {
         LIT.gloss = .315f;
         LIT.neon = .088f;
         LIT.shade = .32f;
+        LIT.lively = false;
         // the slider that stays alone over the screen, and below words that would otherwise lie on the darkened app itself, see words()
         ROW.line = ROW.neon = 0;
         ROW.shade = .16f;                               // nothing is darkened around it
         FOOT.line = FOOT.neon = 0;
         FOOT.shade = .32f;
+        ROW.lively = FOOT.lively = false;
     }
 
     /** CARDS: a picture too, but only inside the cards; between them the darkened screen itself goes on moving. */
@@ -91,8 +95,8 @@ final class Glass {
         return !pictures ? FLAT : want == CARDS ? CARDS : PICTURE;
     }
 
-    /** The ring of a switched-off tile, the empty groove of a slider and the line between two rows on glass. How much of its cover's colour is in a player's glass. */
-    static final int RING = 0xF2289AA3, GROOVE = 0x29FFFFFF, BETWEEN = 0x21FFFFFF;
+    /** The ring of a switched-off tile, also under a finger; the empty groove of a slider and the line between two rows on glass. How much of its cover's colour is in a player's glass. */
+    static final int RING = 0xF2289AA3, HELD = 0xF209DCEA, GROOVE = 0x29FFFFFF, BETWEEN = 0x21FFFFFF;
     private static final float COVER = .8f;
     /** Radius of the phone's live blur on a screen 1440 pixels wide; it softens like sigma = .43 of that: 44 pixels. */
     static final int BLUR = 102;
@@ -102,11 +106,13 @@ final class Glass {
     private static final int APPEAR = 140;          // ms from "picture there" to "fully there"
     private static final int TURN = 700;            // ms in which a newer picture comes up over an older one
     private static final int CALM = 400;            // ms in which the bent edge goes when something moves behind it
+    private static final int RUN = 950;             // ms the light takes on its way over the panes
     private static final float LEAST = .35f;        // something moves behind: it counts as at least this bright, or writing could drown in the next moment
     private static final float SOLID = .93f;        // how much a pane covers that has nothing soft to show
-    private static final float AROUND = 72, BELOW = 84, FRAME = 60;     // how far shadow and light reach around a pane, and how far in from its edge something is to be computed
+    private static final float LATE = 30;           // the cards flow into one another by less than that: their shadows begin to fall on one another
+    private static final float AROUND = 72, BELOW = 84, FRAME = 60, BRIGHT = 90;    // how far shadow and light reach around a pane, and how far in from its edge something is to be computed, the last one while the light runs over it
 
-    private final Paint fill = Look.fill(0), line = Look.line(0, 1), picture = new Paint(Paint.FILTER_BITMAP_FLAG), black = new Paint(), crown = new Paint(), floor = new Paint(), away = new Paint(), melt = new Paint(), meltCrown = new Paint(), punch = new Paint();
+    private final Paint fill = Look.fill(0), line = Look.line(0, 1), picture = new Paint(Paint.FILTER_BITMAP_FLAG), black = new Paint(), crown = new Paint(), floor = new Paint(), away = new Paint(), melt = new Paint(), meltCrown = new Paint(), punch = new Paint(), blank = new Paint();
     private final RectF whole = new RectF();
     private final RuntimeShader hole = make(HOLE);
     private final Glow shadow = new Glow(0xFF000000, .22f, 55, true);
@@ -115,18 +121,25 @@ final class Glass {
     private final boolean able = hole != null && veil.edge != null && veil.middle != null && veil.fade != null;
     private final LongConsumer again;
     private Shot.Pics pics;
-    private long since, turned, moves;              // when the first picture came; when a newer one took its place, 0: long ago; when something was seen to move behind the panel, 0: nothing does
+    private long since, turned, moves, ran;         // when the first picture came; when a newer one took its place, 0: long ago; when something was seen to move behind the panel, 0: nothing does; when the light began to run, 0: it does not
     private float there, calm = 1, turn = 1, covered, most = 1;
     private boolean inside, bare, solid, pours;     // the picture only inside the cards; no live blur below; what is drawn next is drawn whole; the softness runs down from the top
     private float edge;                             // height of the strip with the clock
+    private float run = -1, born = 1, join;         // how far the light has run, below 0 for no light; how much stronger the edge is than at the end; how far the cards flow into one another, in pixels
+    private float[] sheet;                          // these cards, from the top down: upper and lower edge
+    private int pieces;
+    // the tile that is drawn next: how much of a finger is on it and where, what that adds to the light around it and in it, and whether it throws a shadow
+    private float held, heldX, heldY, neon, lift;
+    private boolean shaded = true;
     // what the shaders get, made once: nothing new in a frame
-    private final float[] cut = new float[12], lens = new float[44], film = new float[16], fade = new float[12];
+    private final float[] cut = new float[16], lens = new float[56], film = new float[16], fade = new float[12];
 
     /** again: asks for one more frame, so many ms from now. */
     Glass(LongConsumer again) {
         this.again = again;
         punch.setShader(hole);
         punch.setBlendMode(BlendMode.DST_OUT);
+        blank.setBlendMode(BlendMode.DST_OUT);
         away.setBlendMode(BlendMode.DST_OUT);
         melt.setBlendMode(BlendMode.PLUS);
         meltCrown.setBlendMode(BlendMode.PLUS);
@@ -309,6 +322,20 @@ final class Glass {
         return 1;
     }
 
+    /** From now on the light runs once over all panes, from the top left of each to its bottom right. */
+    void sweep() { ran = SystemClock.uptimeMillis(); }
+
+    private float run() {
+        if (ran == 0) return -1;
+        float t = (SystemClock.uptimeMillis() - ran) / (float) RUN;
+        if (t < 1) {
+            again.accept(0);
+            return t;
+        }
+        ran = 0;
+        return -1;
+    }
+
     /** Once per frame, first of all. covered: 1 when nothing may show through. */
     void begin(float covered) {
         this.covered = covered;
@@ -316,6 +343,20 @@ final class Glass {
         there = arrived();
         calm = calm();
         turn = turned();
+        run = run();
+        born = 1;
+        join = 0;
+    }
+
+    /**
+     * After begin(), as long as the panel is on its way. born: so much wider and stronger than at the end the bent edge is now.
+     * join: the cards flow into one another over so many of the page's pixels, up to 1 they are separate; at: upper and lower edge of the first n/2 cards, from the top down.
+     */
+    void flow(float born, float join, float[] at, int n) {
+        this.born = born;
+        this.join = join > 1 ? px(join) : 0;
+        sheet = at;
+        pieces = n;
     }
 
     /** For a pane that is not the panel's: the glass check and the warming up. */
@@ -469,9 +510,27 @@ final class Glass {
     /** A card. radius: of its outer edge. a: 0 invisible, 1 fully there. */
     void card(Canvas c, Kind k, float l, float t, float r, float b, float radius, int outline, float a) { card(c, k, l, t, r, b, radius, outline, a, 0, 0); }
 
-    /** A tile that is off, or with LIT one that is on. */
+    /** A tile that is off. */
     void disc(Canvas c, float x, float y, float radius, int outline, float a) { card(c, DISC, x - radius, y - radius, x + radius, y + radius, radius, outline, a, 0, 0); }
-    void lit(Canvas c, float x, float y, float radius, float a) { card(c, LIT, x - radius, y - radius, x + radius, y + radius, radius, Look.YELLOW & 0xFFFFFF, a, 0, 0); }
+
+    /** The same under a finger that came down at fx, fy. held: how much of it is there; on: how much of a lit tile lies above, then only the light around is to be seen. */
+    void disc(Canvas c, float x, float y, float radius, int outline, float a, float on, float held, float fx, float fy) {
+        neon = .5f * held;
+        this.held = held * (1 - on);
+        heldX = fx;
+        heldY = fy;
+        disc(c, x, y, radius, outline, a);
+        neon = this.held = 0;
+    }
+
+    /** A tile that is on. alone: no disc() lies below it, so it throws the shadow itself. */
+    void lit(Canvas c, float x, float y, float radius, float a, float held, boolean alone) {
+        lift = .05f * held;
+        shaded = alone;
+        card(c, LIT, x - radius, y - radius, x + radius, y + radius, radius, Look.YELLOW & 0xFFFFFF, a, 0, 0);
+        lift = 0;
+        shaded = true;
+    }
 
     /** Below words that stand between the cards. Where the screen is soft there, a shadow that nobody notices makes them stand out from a white app too; where it is sharp they need a pane. */
     void words(Canvas c, float l, float t, float r, float b, float a) {
@@ -492,25 +551,52 @@ final class Glass {
             return;
         }
         // Whole pixels, so that the parts meet without a seam. A card is computed in full only along its edge; its middle is nothing but colour
+        float shade = shaded ? k.shade : 0, swell = k.lively ? born : 1, bright = k.lively ? run : -1;
         int out = k.shade > 0 ? (int) Math.ceil(px(AROUND)) : 1, low = k.shade > 0 ? (int) Math.ceil(px(BELOW)) : 1, x0 = (int) Math.floor(l) - out, y0 = (int) Math.floor(t) - out, x1 = (int) Math.ceil(r) + out, y1 = (int) Math.ceil(b) + low;
-        int d = (int) Math.ceil(px(FRAME)), l1 = (int) Math.floor(l) + d, t1 = (int) Math.floor(t) + d, r1 = (int) Math.ceil(r) - d, b1 = (int) Math.ceil(b) - d;
+        int d = (int) Math.ceil(px(Math.max(FRAME * swell, bright < 0 ? 0 : BRIGHT))), l1 = (int) Math.floor(l) + d, t1 = (int) Math.floor(t) + d, r1 = (int) Math.ceil(r) - d, b1 = (int) Math.ceil(b) - d;
         boolean one = k == DISC || k == LIT || l1 >= r1 || t1 >= b1, there = live && !one && a >= 1;       // there: its middle simply takes the place of what is below, the hole is needed only around that
+        int top = y0, bottom = y1, i = join > 0 && k == CARD ? find(t) : -1;
+        lens[44] = lens[45] = lens[46] = lens[47] = 0;
+        if (i > 0) {                                    // it flows over into the card above and ends halfway to it, there that one goes on
+            box(lens, 44, sheet[i - 2], sheet[i - 1]);
+            top = Math.min(t1, Math.round((sheet[i - 1] + t) / 2));
+        }
+        if (i >= 0 && i + 2 < pieces) {
+            box(lens, 46, sheet[i + 2], sheet[i + 3]);
+            bottom = Math.max(b1, Math.round((b + sheet[i + 2]) / 2));
+        }
+        if (top >= bottom) return;
+        // their shadows on one another come at the very end: with a jump they would be seen to come
+        float flow = i < 0 ? 0 : join, late = flow > 0 && (top > y0 || bottom < y1) ? a * U.smooth(1 - U.part(flow, px(1), px(LATE))) : 0;
         if (live) {
             box(cut, l, t, r, b);
             cut[4] = R;
-            cut[5] = k.shade;
+            cut[5] = shade;
             cut[6] = px(34);
             cut[7] = px(10);
             cut[8] = a;
+            cut[9] = flow;
+            System.arraycopy(lens, 44, cut, 12, 4);
             hole.setFloatUniform("v", cut);
-            if (there) frame(c, punch, x0, y0, x1, y1, l1, t1, r1, b1);
-            else c.drawRect(x0, y0, x1, y1, punch);
+            if (one) c.drawRect(x0, top, x1, bottom, punch);
+            else frame(c, punch, x0, top, x1, bottom, l1, t1, r1, b1);
+            if (!one && !there) {                       // the middle of a card that is only half there needs no shader for this
+                blank.setColor(Color.pack(0, 0, 0, a));
+                c.drawRect(l1, t1, r1, b1, blank);
+            }
+            if (late > 0) {
+                cut[8] = late;
+                cut[9] = 0;
+                hole.setFloatUniform("v", cut);
+                if (top > y0) c.drawRect(x0, y0, x1, top, punch);
+                if (bottom < y1) c.drawRect(x0, bottom, x1, y1, punch);
+            }
         }
         float see = k.see * (1 - covered), least = LEAST * (1 - calm), at = U.lerp(3 * most - veil.from, 1, 1 - calm), rest = k == LIT ? 1 : SOLID;
         box(lens, l, t, r, b);
         lens[4] = R;
-        lens[5] = k.band < 1 ? k.band * R : px(k.band);
-        lens[6] = px(k.bend);
+        lens[5] = swell * (k.band < 1 ? k.band * R : px(k.band));
+        lens[6] = swell * px(k.bend);
         lens[7] = a;
         lens[8] = film[4] = see;
         lens[9] = film[5] = k.curve;
@@ -528,7 +614,7 @@ final class Glass {
         lens[21] = Color.green(Look.CYAN) * .67f / 255;
         lens[22] = Color.blue(Look.CYAN) * .67f / 255;
         lens[23] = k.tint;
-        lens[24] = k.lift;
+        lens[24] = k.lift + lift;
         lens[25] = k.gloss;
         lens[26] = k.rim;
         lens[27] = k.zoom;
@@ -537,10 +623,10 @@ final class Glass {
         lens[30] = Color.blue(outline) / 255f;
         lens[31] = (outline >>> 24) / 255f;
         lens[32] = px(k.line);
-        lens[33] = k.neon;
+        lens[33] = k.neon + neon;
         lens[34] = px(k == LIT ? 12 : 15);
         lens[35] = k == LIT ? 1 : 0;
-        lens[36] = k.shade;
+        lens[36] = shade;
         lens[37] = px(34);
         lens[38] = px(10);
         lens[39] = px(1);
@@ -549,15 +635,42 @@ final class Glass {
         lens[41] = film[13] = k == LIT ? green + .026f : rest * green / own;
         lens[42] = film[14] = k == LIT ? blue + .026f : rest * blue / own;
         lens[43] = film[15] = rest;
+        lens[48] = flow;
+        lens[49] = U.lerp(-px(350), .83f * (r - l) + .55f * (b - t) + px(350), bright);
+        lens[50] = bright < 0 ? 0 : px(170);
+        lens[51] = k == LIT ? 0 : held;
+        lens[52] = heldX;
+        lens[53] = heldY;
         film[3] = a;
-        if (turn < 1 && !live) {
-            older.onto(null, null);
-            pane(c, older, one, x0, y0, x1, y1, l1, t1, r1, b1);
-            lens[7] = film[3] = a * turn;               // over the older picture, whose shadow is there already
-            lens[33] = lens[36] = 0;
+        boolean over = turn < 1 && !live;
+        Veil v = over ? older : veil;
+        v.onto(live ? BlendMode.PLUS : null, there ? BlendMode.SRC : live ? BlendMode.PLUS : null);
+        pane(c, v, one, x0, top, x1, bottom, l1, t1, r1, b1);
+        if (late > 0) {
+            lens[7] = late;
+            lens[48] = 0;
+            v.edge.setFloatUniform("v", lens);
+            if (top > y0) c.drawRect(x0, y0, x1, top, v.rim);
+            if (bottom < y1) c.drawRect(x0, bottom, x1, y1, v.rim);
+            lens[48] = flow;
         }
-        veil.onto(live ? BlendMode.PLUS : null, there ? BlendMode.SRC : live ? BlendMode.PLUS : null);
-        pane(c, veil, one, x0, y0, x1, y1, l1, t1, r1, b1);
+        if (!over) return;
+        lens[7] = film[3] = a * turn;                   // over the older picture, whose shadow is there already
+        lens[33] = lens[36] = 0;
+        veil.onto(null, null);
+        pane(c, veil, one, x0, top, x1, bottom, l1, t1, r1, b1);
+    }
+
+    /** Which of the cards that are one sheet begins at this height, or -1. */
+    private int find(float t) {
+        for (int i = 0; i < pieces; i += 2) if (sheet[i] == t) return i;
+        return -1;
+    }
+
+    /** The heights of a neighbour: where it begins and how high it is. */
+    private static void box(float[] to, int at, float t, float b) {
+        to[at] = t;
+        to[at + 1] = Math.max(0, b - t);
     }
 
     private static void box(float[] to, float l, float t, float r, float b) {
@@ -681,6 +794,25 @@ final class Glass {
             }
             """;
 
+    /** The pane r and its neighbours, z: where the one above begins and how high it is, then the same for the one below, height 0: none. Over k pixels they flow into one another like drops, straight along the sides. */
+    private static final String SHEET = """
+            vec3 melt(vec3 a, vec3 b, float k) {
+                float h = max(k - abs(a.x - b.x), 0.0) / k;
+                return vec3(min(a.x, b.x) - h * h * k * 0.25, a.x < b.x ? mix(a.yz, b.yz, h * 0.5) : mix(b.yz, a.yz, h * 0.5));
+            }
+            vec3 sheet(vec2 p, vec4 r, float corner, vec4 z, float k) {
+                vec3 d = field(p, r, corner);
+                if (k > 0.0) {
+                    if (z.y > 0.0) d = melt(d, field(p, vec4(r.x, z.x, r.z, z.y), corner), k);
+                    if (z.w > 0.0) d = melt(d, field(p, vec4(r.x, z.z, r.z, z.w), corner), k);
+                    float x = p.x - r.x - r.z * 0.5;
+                    float side = abs(x) - r.z * 0.5;
+                    d = side > d.x ? vec3(side, x < 0.0 ? -1.0 : 1.0, 0.0) : vec3(d.x, d.yz / max(length(d.yz), 0.0001));
+                }
+                return d;
+            }
+            """;
+
     private static final String COLOURS = """
             float grain(vec2 p) {
                 return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5;
@@ -695,10 +827,10 @@ final class Glass {
 
     /** Takes away what lies below a pane, the panel's darkness above all, and as much around it as the shadow covers. */
     private static final String HOLE = """
-            uniform vec4 v[3];
-            """ + SHAPE + """
+            uniform vec4 v[4];
+            """ + SHAPE + SHEET + """
             vec4 main(vec2 p) {
-                float cov = clamp(0.5 - field(p, v[0], v[1].x).x, 0.0, 1.0);
+                float cov = clamp(0.5 - sheet(p, v[0], v[1].x, v[3], v[2].y).x, 0.0, 1.0);
                 float a = cov < 1.0 ? 1.0 - (1.0 - v[1].y * shadow(p, v[0], v[1].x, v[1].z, v[1].w)) * (1.0 - cov) : 1.0;
                 return vec4(0.0, 0.0, 0.0, a * v[2].x);
             }
@@ -707,17 +839,18 @@ final class Glass {
     /**
      * A pane with its edge, the light on it and what lies around it. v: 0 box; 1 radius, width of the edge, bending, strength; 2 how much shows through, less where bright, colourfulness, softness;
      * 3 polish, picture there, nothing moves, live; 4 own colour, least brightness; 5 tint; 6 light everywhere, gloss, light along the edge, enlarging; 7 outline;
-     * 8 its width, neon light, how far that reaches, the same on all sides; 9 shadow, how far it reaches, how far down, one pixel of the page; 10 without a picture.
+     * 8 its width, neon light, how far that reaches, the same on all sides; 9 shadow, how far it reaches, how far down, one pixel of the page; 10 without a picture;
+     * 11 the cards above and below; 12 how far they flow together, where the light is on its way over the pane and how wide it is (0: none), a finger; 13 where that came down.
      * With the live blur below, only the bent edge is drawn from the picture; further in the film adds what the blur lacks in colour.
      */
     static final String LENS = """
             uniform shader soft;
             uniform shader deep;
             uniform shader mid;
-            uniform vec4 v[11];
-            """ + SHAPE + COLOURS + """
+            uniform vec4 v[14];
+            """ + SHAPE + SHEET + COLOURS + """
             vec4 main(vec2 p) {
-                vec3 f = field(p, v[0], v[1].x);
+                vec3 f = sheet(p, v[0], v[1].x, v[11], v[12].x);
                 vec2 n = f.yz;
                 float cov = clamp(0.5 - f.x, 0.0, 1.0);
                 float lit = dot(n, vec2(-0.5145, -0.8575));
@@ -756,10 +889,20 @@ final class Glass {
                     float hair = (in2 / v[9].w - 1.6) / 1.5;
                     vec3 light = v[6].x * vec3(0.85, 1.0, 1.0) + vec3(v[6].y * 0.16 * smoothstep(0.15, 1.0, 1.0 - (p.y - v[0].y) / v[0].w) * smoothstep(0.0, 0.5, t));
                     if (in2 >= 0.0) light += v[6].z * two * (0.20 * exp(-in2 / (v[1].y * 0.34)) + 0.34 * exp(-hair * hair)) * vec3(0.93, 1.0, 1.0);
-                    c = vec4(c.rgb + light, c.a);
                     float ln = v[8].x > 0.0 ? clamp(0.5 + v[8].x * 0.5 - abs(depth - v[8].x * 0.5), 0.0, 1.0) : 0.0;
-                    c = mix(c, vec4(v[7].rgb + vec3(two * v[6].z * 0.22), 1.0), ln * clamp(v[7].w * mix(1.0, 0.42 + two * 0.95, v[6].z), 0.0, 1.0));
-                    o += vec4(clamp(c.rgb + vec3(grain(p) / 255.0), 0.0, 1.0), c.a) * cov;
+                    float run = 0.0;
+                    if (v[12].z > 0.0) {
+                        float way = (dot(p - v[0].xy, vec2(0.83, 0.55)) - v[12].y) / v[12].z;
+                        run = exp(-way * way);
+                        light += run * (ln * 1.1 + 0.18 * exp(-in2 / (18.0 * v[9].w))) * v[7].rgb;
+                    }
+                    if (v[12].w > 0.0) {
+                        vec2 q = (p - v[13].xy) / v[9].w;
+                        light += v[12].w * (0.16 * exp(-dot(q, q) / 42000.0) + 0.10 * (1.0 - smoothstep(0.0, 1.0, t))) * vec3(0.55, 1.0, 1.0);
+                    }
+                    c = vec4(c.rgb + light, c.a);
+                    c = mix(c, vec4(v[7].rgb * (1.0 + 0.4 * run) + vec3(two * v[6].z * 0.22), 1.0), ln * clamp(v[7].w * mix(1.0, 0.42 + two * 0.95, v[6].z), 0.0, 1.0));
+                    o += vec4(clamp(c.rgb + vec3(grain(p) / 255.0), 0.0, 1.0 / v[1].w), c.a) * cov;
                 }
                 return vec4(o.rgb, max(o.a, max(o.r, max(o.g, o.b)))) * v[1].w;
             }
