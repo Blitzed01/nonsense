@@ -279,7 +279,7 @@ public final class DropService extends AccessibilityService implements PanelView
         if (!built()) return;
         signals.watch(false);
         if (open) {
-            look();
+            if (route != Glass.LIVE) look();        // the phone may still be turning, with the old panel on the screen: the edges on live blur can wait for the picture that follow() asks for
             wakePanel();
             panel.showNow(whole);
         }
@@ -612,11 +612,13 @@ public final class DropService extends AccessibilityService implements PanelView
             trial.picture(p);
             return;
         }
-        if (p.moved >= 0) {
+        if (p.moved >= 0 && panel.picture() != null) {      // without one this is its first, whatever was before: that one may have been thrown away, or belonged to the panel before the phone was turned
             if (p.moved < Shot.STILL) return;       // nothing moves behind the panel: no need to look again
             panel.restless();
             if (route == Glass.LIVE) return;        // the phone's own blur follows by itself
             follow(1000);
+        } else if (panel.openness() >= 1) {
+            follow(500);                            // it came late: whether something moves is still to be seen
         }
         panel.setPicture(p);
     }

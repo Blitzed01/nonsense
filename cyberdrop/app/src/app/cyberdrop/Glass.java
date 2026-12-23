@@ -359,7 +359,7 @@ final class Glass {
         pieces = n;
     }
 
-    /** For a pane that is not the panel's: the glass check and the warming up. */
+    /** For a pane that is not the panel's, as in the glass check. The panel's darkness no longer lies below a pane, so where that would be does not matter. */
     void begin(float dark, float top0, float top1, float bottom0, float bottom1, float strength, float swell) { begin(0); }
 
     /** How much of the panel's darkness is there: none at first, nearly all of it at three quarters of the way, as in the Android of the 8T. So the screen gets soft first, then dark. */
