@@ -167,10 +167,10 @@ public final class GlassCheck extends Activity implements Trial.Page {
         show();
     }
 
-    /** The phone draws its live blur right now, as far as anybody knows; whether that stands still does not matter for a strip. */
+    /** The phone draws its live blur right now, or nobody knows that it does not; whether it stands still does not matter for a strip. */
     private boolean blurs() {
         String off = SemBlur.off(this);
-        return off == null || SemBlur.FROZE.equals(off);
+        return off == null || SemBlur.FROZE.equals(off) || SemBlur.UNSEEN.equals(off);
     }
 
     private void start() {
@@ -913,7 +913,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
         if (!Prefs.glassy(this)) return getString(R.string.check_way_off);
         int r = d.route(), w = d.way();
         return getString(r == Glass.LIVE ? Proof.known(this) == Proof.UNKNOWN ? R.string.check_way_guess : R.string.check_way_live : r == Glass.FLAT ? w == R.string.glass_reduced ? R.string.check_way_reduced : R.string.check_way_flat
-                : w == R.string.glass_saver ? R.string.check_way_saver : w == R.string.glass_themed ? R.string.check_way_themed : w == R.string.glass_frozen ? R.string.check_way_frozen : R.string.check_way_picture);
+                : w == R.string.glass_saver ? R.string.check_way_saver : w == R.string.glass_themed ? R.string.check_way_themed : w == R.string.glass_unseen ? R.string.check_way_unseen : w == R.string.glass_frozen ? R.string.check_way_frozen : R.string.check_way_picture);
     }
 
     private String strip(int best) {

@@ -109,6 +109,7 @@
     <string name="glass_missing">A still picture: this phone has no live blur for apps</string>
     <string name="glass_nothing">A still picture: your phone does not draw its live blur</string>
     <string name="glass_themed">A still picture: with your Galaxy theme the phone draws no live blur</string>
+    <string name="glass_unseen">A still picture for now. Please run Glass check again</string>
     <string name="glass_frozen">A still picture: your phone\'s live blur stands still</string>
     <string name="glass_cards">A still picture, only inside the cards</string>
     <string name="glass_reduced">Solid cards: \u201cReduce transparency and blur\u201d is on</string>
@@ -164,6 +165,7 @@
     <string name="check_result">%1$s\n\n%2$s</string>
     <string name="check_way_live">The dropdown is made of real glass: your phone\'s live blur.</string>
     <string name="check_way_guess">Not looked at yet. The dropdown tries your phone\'s live blur.</string>
+    <string name="check_way_unseen">Not looked at yet. The dropdown uses a soft still picture for now.</string>
     <string name="check_way_picture">Your phone did not draw its live blur. The dropdown uses a soft still picture instead.</string>
     <string name="check_way_themed">With your Galaxy theme the phone draws no live blur. The dropdown uses a soft still picture instead.</string>
     <string name="check_way_frozen">In your phone\'s live blur everything stands still. The dropdown uses a soft picture instead.</string>

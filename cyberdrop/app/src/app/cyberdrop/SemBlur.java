@@ -17,7 +17,7 @@ final class SemBlur {
     static final int PANEL = 250;
 
     /** Reasons why there is no live blur, see off(). */
-    static final String REDUCED = "less transparency and blur is on", SAVER = "power saving", MISSING = "not on this phone", NOTHING = "looked at: nothing is drawn", THEMED = "a Galaxy theme", FROZE = "looked at: it stands still";
+    static final String REDUCED = "less transparency and blur is on", SAVER = "power saving", MISSING = "not on this phone", NOTHING = "looked at: nothing is drawn", THEMED = "a Galaxy theme", UNSEEN = "a Galaxy theme, not looked at yet", FROZE = "looked at: it stands still";
 
     private static Constructor<?> builder;
     private static Method radius, color, corner, gradient, adjust, build, set;
@@ -122,7 +122,7 @@ final class SemBlur {
         if (found == Proof.FROZEN) return Findings.trip(c) ? null : FROZE;         // the check has just sent the owner to look at it himself
         if (found == Proof.SHARP) return saving(c) ? SAVER : theme(c).isEmpty() ? NOTHING : THEMED;
         // not looked at yet. Where pictures cannot tell, a theme counts like power saving: better a soft picture than sharp text behind the cards
-        return found == Proof.SOFT ? null : saving(c) ? SAVER : Prefs.blind(c) && !theme(c).isEmpty() ? THEMED : null;
+        return found == Proof.SOFT ? null : saving(c) ? SAVER : Prefs.blind(c) && !theme(c).isEmpty() ? UNSEEN : null;
     }
 
     static boolean saving(Context c) { return c.getSystemService(PowerManager.class).isPowerSaveMode(); }

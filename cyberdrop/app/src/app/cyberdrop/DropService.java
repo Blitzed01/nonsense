@@ -626,7 +626,7 @@ public final class DropService extends AccessibilityService implements PanelView
         }
         String off = SemBlur.off(this);
         way = route == Glass.LIVE ? R.string.glass_live : route == Glass.FLAT ? SemBlur.REDUCED.equals(off) ? R.string.glass_reduced : R.string.glass_blind
-                : route == Glass.CARDS ? R.string.glass_cards : SemBlur.SAVER.equals(off) ? R.string.glass_saver : SemBlur.THEMED.equals(off) ? R.string.glass_themed : SemBlur.MISSING.equals(off) ? R.string.glass_missing : SemBlur.NOTHING.equals(off) ? R.string.glass_nothing
+                : route == Glass.CARDS ? R.string.glass_cards : SemBlur.SAVER.equals(off) ? R.string.glass_saver : SemBlur.THEMED.equals(off) ? R.string.glass_themed : SemBlur.UNSEEN.equals(off) ? R.string.glass_unseen : SemBlur.MISSING.equals(off) ? R.string.glass_missing : SemBlur.NOTHING.equals(off) ? R.string.glass_nothing
                 : SemBlur.FROZE.equals(off) ? R.string.glass_frozen : R.string.glass_picture;
         Trail.state("glass", new String[] {"flat", "live", "picture", "picture in the cards"}[route] + ", live blur " + (off == null ? "possible" : off) + ", pictures " + shot.able());
     }
