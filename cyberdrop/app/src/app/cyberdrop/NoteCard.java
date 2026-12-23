@@ -288,7 +288,11 @@ class NoteCard extends ViewGroup {
         Guard f = new Guard(getContext(), () -> {
             remoteFailed = true;
             rebuild();
-        }, this::rebuild);
+        }, () -> {
+            if (remote == null || shown == (remoteBig ? note.customBig : note.custom)) return;      // nothing newer has come
+            if (getParent() instanceof NoteList) ((NoteList) getParent()).glide();
+            rebuild();
+        });
         try {
             View v = r.apply(host.remoteContext(), f);
             lighten(v);

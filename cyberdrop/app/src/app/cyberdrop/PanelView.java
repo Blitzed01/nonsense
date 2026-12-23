@@ -366,7 +366,8 @@ final class PanelView extends ViewGroup {
             case MotionEvent.ACTION_MOVE:
                 if (mode != IDLE) return true;
                 float dx = e.getX() - downX, dy = e.getY() - downY;
-                if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
+                // up to 45 degrees is sideways; on a bar up to 60, because a thumb turns around its joint and begins that steep
+                if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * (card.slider.touched() || list.onTrack() ? 1.7f : 1)) {
                     if (dy > 0) mode = full >= 1 ? DEAD : scroll > 0 && !(onCard && e.getY() < topEdge()) ? SCROLL : FULL;
                     else mode = full > (filling.goal() > 0 ? 0 : .1f) ? FULL : onList && scroll < maxScroll() - 1 ? SCROLL : OPEN;      // all but folded is folded
                     if (mode == OPEN) opening.stop();

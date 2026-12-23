@@ -71,7 +71,7 @@ final class NoteList extends ViewGroup {
     // the row being swiped away
     private Row swiped;
     private float downX, downY, startX;
-    private boolean swiping, moving;
+    private boolean swiping, moving, lost;
     private VelocityTracker speed;
 
     NoteList(Context c, Host host) {
@@ -128,12 +128,15 @@ final class NoteList extends ViewGroup {
             r.leaving = true;
             byId.remove(r.id);
             gone.add(r);
-            if (swiped == r) swiped = null;
+            if (swiped != r) continue;
+            swiped = null;
+            lost = true;
         }
         rows.clear();
         rows.addAll(now);
         foot.set(notes.isEmpty(), clearable());
         animateNext = animate && settled;
+        if (!animateNext && move != null) move.cancel();
         requestLayout();
     }
 
@@ -250,6 +253,7 @@ final class NoteList extends ViewGroup {
         int x = U.px(QsCard.LINE);
         for (Row row : rows) row.view.layout(x, 0, x + row.view.getMeasuredWidth(), row.view.getMeasuredHeight());
         foot.layout(0, 0, foot.getMeasuredWidth(), foot.getMeasuredHeight());
+        if (!animateNext && move != null && move.isRunning()) return;       // on their way already; a card that only renews itself does not cut that short
         if (move != null) move.cancel();
         if (!animateNext) {
             for (Row row : rows) {
@@ -394,22 +398,28 @@ final class NoteList extends ViewGroup {
             swiped = r == null || r.note == null || moving && !r.canBeCaught() ? null : r;
             downX = e.getX();
             downY = e.getY();
-            swiping = false;
+            swiping = lost = false;
+        } else if (!swiping && e.getActionMasked() == MotionEvent.ACTION_POINTER_UP && e.getActionIndex() == 0) {
+            swiped = null;          // the finger that came for this card has lifted; the one that stays swipes nothing
         }
         return super.dispatchTouchEvent(e);
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) return moving;
-        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && swiped != null && !swiping && !(swiped.view instanceof MediaCard && ((MediaCard) swiped.view).onTrack())) {
-            float dx = Math.abs(e.getX() - downX);
-            if (dx > swipeSlop && dx > Math.abs(e.getY() - downY) * 1.2f) {
+        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && !swiping && !onTrack()) {
+            float dx = Math.abs(e.getX() - downX), dy = Math.abs(e.getY() - downY);
+            // clearly sideways, or so far that the panel, which is asked first, would have it if it went more up or down
+            if (dx > swipeSlop && (dx > dy * 1.2f || dx > swipeSlop * 2)) {
+                if (swiped == null) return lost;            // the phone took it away under the finger: nothing left to swipe, but no tap on it either
                 begin(e);
-                return true;
             }
         }
         return swiping;
     }
+
+    /** The finger came down on the track of a player. */
+    boolean onTrack() { return swiped != null && swiped.view instanceof MediaCard && ((MediaCard) swiped.view).onTrack(); }
 
     private void begin(MotionEvent e) {
         swiping = true;
@@ -438,6 +448,9 @@ final class NoteList extends ViewGroup {
         r.view.setTranslationX(startX + (can ? dx : (float) Math.tanh(dx / w * 2) * w * .16f));
         place();
         switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_POINTER_UP:
+                if (e.getActionIndex() == 0) downX += e.getX(1) - e.getX(0);        // the other finger goes on
+                break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 speed.computeCurrentVelocity(1000);

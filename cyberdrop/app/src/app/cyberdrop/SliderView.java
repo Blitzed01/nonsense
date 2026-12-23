@@ -78,6 +78,7 @@ final class SliderView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                if (card) return false;         // only a picture: a finger that comes back while it fades belongs to the row below
                 downX = e.getX();
                 onAuto = downX > right() + U.dp(TRACK_GAP / 2);
                 touched = !onAuto && downX >= left() - U.dp(TRACK_GAP);

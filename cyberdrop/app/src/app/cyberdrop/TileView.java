@@ -11,6 +11,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Switch;
 
@@ -26,6 +27,7 @@ final class TileView extends View {
     private StaticLayout label;
     private CharSequence labelText = "";
     private float labelAlpha = 1f, on, off = 1f, down;
+    private final int slop;
     private int iconRes, iconColor, shownState = -1;
     private Drawable icon;
     private ValueAnimator fade, pulse;
@@ -33,6 +35,7 @@ final class TileView extends View {
     TileView(Context c, Tile t) {
         super(c);
         tile = t;
+        slop = ViewConfiguration.get(c).getScaledTouchSlop();
         text.setTypeface(Look.regular(c));
         text.setTextSize(U.dp(LABEL));
         text.setColor(Look.TEXT);
@@ -106,8 +109,14 @@ final class TileView extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_DOWN && (Math.abs(e.getX() - getWidth() / 2f) > reach || labelAlpha == 0 && e.getY() > U.dp(DISC + 8))) return false;
-        return super.onTouchEvent(e);
+        float out = Math.abs(e.getX() - getWidth() / 2f) - reach;
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) return out <= 0 && (labelAlpha > 0 || e.getY() <= U.dp(DISC + 8)) && super.onTouchEvent(e);
+        if (out <= slop) return super.onTouchEvent(e);
+        MotionEvent left = MotionEvent.obtain(e);           // gone over to the neighbour, so it is no tap
+        left.setAction(MotionEvent.ACTION_CANCEL);
+        super.onTouchEvent(left);
+        left.recycle();
+        return true;
     }
 
     @Override protected void drawableStateChanged() {
