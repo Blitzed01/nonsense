@@ -55,6 +55,8 @@ final class Note implements Cloneable {
     RemoteViews custom, customBig;
     /** Notifications bundled under this one, newest first. */
     List<Note> children = new ArrayList<>();
+    /** The summary of a group of which only this one is left; it goes along when this one is removed. */
+    Note head;
     /** What tells two states of the same notification apart, so unchanged cards are left alone. */
     long stamp;
 

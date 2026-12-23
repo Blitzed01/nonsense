@@ -29,7 +29,7 @@ import java.util.Set;
  */
 final class NoteReader {
     // flags without a public name at every level this app runs on
-    private static final int JOB = 1 << 15, NO_DISMISS = 1 << 13, KEPT_ALIVE = 1 << 16, CAN_COLORIZE = 1 << 11, BUBBLE = 1 << 12;
+    private static final int JOB = 1 << 15, NO_DISMISS = 1 << 13, CAN_COLORIZE = 1 << 11, BUBBLE = 1 << 12;
     private static final int TEXT_MAX = 4000;
     /** Samsung's own fields for live notifications; only needed when the usual ones are empty. */
     private static final String LIVE = "android.ongoingActivityNoti.";
@@ -169,12 +169,13 @@ final class NoteReader {
         o.chronometer = yes(x, Notification.EXTRA_SHOW_CHRONOMETER);
         o.countDown = yes(x, Notification.EXTRA_CHRONOMETER_COUNT_DOWN);
         progress(o, x, kind);
+        if (kind.equals("MetricStyle")) metrics(o, x);
 
         o.media = media(n);
         o.custom = n.contentView;
         o.customBig = n.bigContentView;
         // Android 11 kept these two kinds in place, and a listener cannot remove the first anyway
-        o.clearable = (n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_NO_CLEAR | NO_DISMISS | KEPT_ALIVE)) == 0;
+        o.clearable = (n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_NO_CLEAR | NO_DISMISS)) == 0;
         o.autoCancel = (n.flags & Notification.FLAG_AUTO_CANCEL) != 0 && (n.flags & (Notification.FLAG_FOREGROUND_SERVICE | BUBBLE | JOB)) == 0;
         o.open = n.contentIntent != null ? n.contentIntent : n.fullScreenIntent;
         actions(o, n, x);
@@ -295,6 +296,46 @@ final class NoteReader {
         } catch (Exception | OutOfMemoryError e) {      // a foreign address or resource can fail in any way
             return null;
         }
+    }
+
+    /** Android 17's timers, stopwatches and measurements: a list of labels and values. */
+    private static void metrics(Note o, Bundle x) {
+        try {
+            List<Bundle> all = x.getParcelableArrayList("android.metrics", Bundle.class);
+            if (all == null) return;
+            StringBuilder s = new StringBuilder();
+            for (Bundle m : all) {
+                Bundle v = m.getBundle("value");
+                if (v == null) continue;
+                String t = "", unit = v.getString("unit", "");
+                switch (v.getInt("_type")) {
+                    case 1:
+                        if (v.containsKey("pausedDuration")) {
+                            t = android.text.format.DateUtils.formatElapsedTime(v.getLong("pausedDuration") / 1000);
+                        } else if (!o.chronometer) {        // the first one that runs goes into the head line
+                            o.chronometer = true;
+                            o.countDown = v.getBoolean("countDown");
+                            o.when = v.containsKey("zeroTime") ? v.getLong("zeroTime") : System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime() + v.getLong("zeroElapsedRealtime");
+                        }
+                        break;
+                    case 2: t = java.time.LocalDate.ofEpochDay(v.getLong("value")).toString(); break;
+                    case 3: t = java.time.LocalTime.ofSecondOfDay(v.getLong("value")).toString(); break;
+                    case 5:
+                        java.text.NumberFormat f = java.text.NumberFormat.getInstance();
+                        f.setMaximumFractionDigits(v.getInt("maxDigits", 2));
+                        t = f.format(v.getFloat("value"));
+                        break;
+                    default: t = String.valueOf(v.get("value"));
+                }
+                if (t.isEmpty()) continue;
+                if (s.length() > 0) s.append(" \u00b7 ");
+                String label = m.getString("label", "");
+                s.append(label).append(label.isEmpty() ? "" : " ").append(t).append(unit.isEmpty() ? "" : " ").append(unit);
+            }
+            if (s.length() == 0) return;
+            o.text = s;
+            if (s.length() > 44) o.big = s;
+        } catch (RuntimeException e) { /* then without */ }
     }
 
     /** Keeps big pictures from filling the memory. */

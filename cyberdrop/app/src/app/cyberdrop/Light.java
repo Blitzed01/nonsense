@@ -90,6 +90,10 @@ final class Light {
             else Settings.System.putInt(c.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 1 + Math.round(254 * toLight(v)));
         } catch (ReflectiveOperationException | RuntimeException e) {
             Log.w("CyberDrop", "brightness", e);
+            if (set != null) {          // refused: the old way needs less
+                set = null;
+                apply();
+            }
         }
     }
 

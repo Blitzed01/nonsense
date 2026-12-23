@@ -25,6 +25,10 @@ If something is missing, **Copy report** lists what was found.
 
 It also opens `super.img`, single partition images and SystemUI APKs directly.
 
+## Also here
+
+[Cyber Dropdown](cyberdrop/README.md): an Android app that uses the design kit to put the Cyberpunk-edition dropdown in place of the phone's own.
+
 ## Credit
 
 The index decryption (constants and key schedule) is ported from [oppo_decrypt](https://github.com/bkerler/oppo_decrypt), © B. Kerler 2019-2022, MIT License. The notice is in the page's source.

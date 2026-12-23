@@ -118,7 +118,7 @@ public final class MainActivity extends Activity {
     private void check() {
         boolean drop = DropService.running != null, notes = Setup.listens(this), writes = Setup.writes(this);
         int shell = Shell.state();
-        state.setText(!drop || !notes || !writes ? R.string.state_missing : Prefs.on(this) ? R.string.state_on : R.string.state_off);
+        state.setText(!Prefs.on(this) ? R.string.state_off : !drop || !notes || !writes ? R.string.state_missing : R.string.state_on);
         String now = drop + "," + notes + "," + writes + "," + Setup.secure(this) + "," + Setup.awake(this) + "," + Setup.codes(this) + "," + shell + "," + working;
         if (now.equals(drawn)) return;
         drawn = now;
@@ -197,8 +197,8 @@ public final class MainActivity extends Activity {
     }
 
     private void tryIt() {
-        if (DropService.running == null) say(R.string.state_missing);
-        else if (!Prefs.on(this)) say(R.string.state_off);
+        if (!Prefs.on(this)) say(R.string.state_off);
+        else if (DropService.running == null) say(R.string.state_missing);
         else DropService.running.open(false);
     }
 

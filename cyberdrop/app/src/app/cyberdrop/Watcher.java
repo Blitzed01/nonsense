@@ -107,7 +107,7 @@ final class Watcher {
                 }
             }
         } catch (RuntimeException e) { /* the connection is just going away */ }
-        return !actionWorks && openByWindow();
+        return (!actionWorks || said) && openByWindow();        // One UI has two panels, and may offer the action for one of them only
     }
 
     /** Something may have changed. Only changes count, never the mere presence of the shade. */

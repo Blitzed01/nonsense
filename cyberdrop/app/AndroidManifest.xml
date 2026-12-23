@@ -45,9 +45,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".EditActivity" android:exported="false" android:launchMode="singleTask" />
-        <activity android:name=".ReplyActivity" android:exported="false" android:theme="@style/Reply" android:taskAffinity="" android:excludeFromRecents="true" android:launchMode="singleInstance" />
+        <!-- never started anew while somebody types -->
+        <activity android:name=".ReplyActivity" android:exported="false" android:theme="@style/Reply" android:taskAffinity="" android:excludeFromRecents="true" android:launchMode="singleInstance"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection" />
 
-        <receiver android:name=".Wake" android:exported="true">
+        <receiver android:name=".Wake" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

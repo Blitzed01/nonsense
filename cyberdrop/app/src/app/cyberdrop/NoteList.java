@@ -42,13 +42,16 @@ final class NoteList extends ViewGroup {
         Note note;
         int section;
         float y, h, y0, h0, y1, h1, alpha = 1, a0 = 1, a1 = 1;
-        boolean fresh = true, leaving;
+        boolean fresh = true, leaving, away;
         ValueAnimator slide;
 
         Row(View v, Object id) {
             view = v;
             this.id = id;
         }
+
+        /** Let go too early to be swiped away, and gliding back: the next swipe goes on from there. */
+        boolean canBeCaught() { return slide != null && slide.isRunning() && !away && note.dismissable(); }
     }
 
     private final Host host;
@@ -67,8 +70,8 @@ final class NoteList extends ViewGroup {
     private int swipeSlop;
     // the row being swiped away
     private Row swiped;
-    private float downX, downY;
-    private boolean swiping;
+    private float downX, downY, startX;
+    private boolean swiping, moving;
     private VelocityTracker speed;
 
     NoteList(Context c, Host host) {
@@ -76,6 +79,7 @@ final class NoteList extends ViewGroup {
         this.host = host;
         swipeSlop = ViewConfiguration.get(c).getScaledTouchSlop();
         setWillNotDraw(false);
+        if (android.os.Build.VERSION.SDK_INT >= 35) setContentSensitivity(CONTENT_SENSITIVITY_SENSITIVE);
         addView(foot = new Foot(c));
     }
 
@@ -182,6 +186,7 @@ final class NoteList extends ViewGroup {
 
     /** Everything folded again, for the next time the panel opens. */
     void reset() {
+        for (Row r : rows) if (r.view instanceof MediaCard) ((MediaCard) r.view).fold();
         if (openKeys.isEmpty() && openGroups.isEmpty() && gutsKey == null) return;
         openKeys.clear();
         openGroups.clear();
@@ -189,6 +194,9 @@ final class NoteList extends ViewGroup {
         fill(false);
         for (Row r : rows) if (r.view instanceof NoteCard) ((NoteCard) r.view).rebuild();
     }
+
+    /** A card changes its height by itself. */
+    void glide() { animateNext = settled; }
 
     void tick() {
         for (Row r : rows) {
@@ -198,6 +206,14 @@ final class NoteList extends ViewGroup {
     }
 
     float total() { return total; }
+
+    /** How much of the list does not fit into this height; while the rows glide, it changes along with them. */
+    float beyond(float room) {
+        room -= foot.getMeasuredHeight();
+        return U.lerp(Math.max(0, footY0 - room), Math.max(0, footY1 - room), part);
+    }
+
+    private float part = 1;
 
     // ---- places
 
@@ -243,6 +259,7 @@ final class NoteList extends ViewGroup {
                 row.fresh = false;
             }
             footY = footY1;
+            part = 1;
             drop();
             settled = true;
             place();
@@ -265,6 +282,7 @@ final class NoteList extends ViewGroup {
             row.a1 = 0;
         }
         footY0 = footY;
+        part = 0;
         move = ValueAnimator.ofFloat(0, 1).setDuration(360);
         move.setInterpolator(Look.STANDARD);
         move.addUpdateListener(a -> {
@@ -278,6 +296,8 @@ final class NoteList extends ViewGroup {
             footY = U.lerp(footY0, footY1, f);
             if (f >= 1) drop();
             place();
+            part = f;
+            host.resized();
         });
         place();
         move.start();
@@ -369,8 +389,9 @@ final class NoteList extends ViewGroup {
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         // rows are clipped while they grow, so only what can be seen may be touched
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            swiped = at(e.getY());
-            if (swiped != null && (swiped.note == null || swiped.view.getTranslationX() != 0)) swiped = null;
+            Row r = at(e.getY());
+            moving = r != null && r.view.getTranslationX() != 0;            // a finger on it means another swipe, never "open"
+            swiped = r == null || r.note == null || moving && !r.canBeCaught() ? null : r;
             downX = e.getX();
             downY = e.getY();
             swiping = false;
@@ -379,7 +400,8 @@ final class NoteList extends ViewGroup {
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
-        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && swiped != null && !swiping) {
+        if (e.getActionMasked() == MotionEvent.ACTION_DOWN) return moving;
+        if (e.getActionMasked() == MotionEvent.ACTION_MOVE && swiped != null && !swiping && !(swiped.view instanceof MediaCard && ((MediaCard) swiped.view).onTrack())) {
             float dx = Math.abs(e.getX() - downX);
             if (dx > swipeSlop && dx > Math.abs(e.getY() - downY) * 1.2f) {
                 begin(e);
@@ -392,6 +414,8 @@ final class NoteList extends ViewGroup {
     private void begin(MotionEvent e) {
         swiping = true;
         downX += Math.signum(e.getX() - downX) * swipeSlop;
+        if (swiped.slide != null) swiped.slide.cancel();
+        startX = swiped.view.getTranslationX();
         getParent().requestDisallowInterceptTouchEvent(true);
         speed = VelocityTracker.obtain();
         speed.addMovement(e);
@@ -411,7 +435,7 @@ final class NoteList extends ViewGroup {
         speed.addMovement(e);
         float dx = e.getX() - downX, w = getWidth();
         boolean can = r.note.dismissable();
-        r.view.setTranslationX(can ? dx : (float) Math.tanh(dx / w * 2) * w * .16f);
+        r.view.setTranslationX(startX + (can ? dx : (float) Math.tanh(dx / w * 2) * w * .16f));
         place();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_UP:
@@ -420,7 +444,7 @@ final class NoteList extends ViewGroup {
                 float v = speed.getXVelocity(), x = r.view.getTranslationX();
                 boolean fast = Math.abs(v) > U.dp(500) && Math.signum(v) == Math.signum(dx) && Math.abs(dx) > U.dp(16);
                 boolean away = can && e.getActionMasked() == MotionEvent.ACTION_UP && (fast || Math.abs(x) > w * .5f);
-                slide(r, x, away ? Math.signum(x) * w * 1.05f : 0, away);
+                slide(r, x, away ? Math.signum(fast ? v : x) * w * 1.05f : 0, away);
                 finish();
         }
         return true;
@@ -446,13 +470,13 @@ final class NoteList extends ViewGroup {
     }
 
     private void slide(Row r, float from, float to, boolean away) {
+        r.away = away;
         ValueAnimator a = r.slide = ValueAnimator.ofFloat(from, to).setDuration(away ? 200 : 260);
-        a.setInterpolator(Look.STANDARD);
+        a.setInterpolator(away ? null : Look.STANDARD);
         a.addUpdateListener(x -> {
-            float f = (float) x.getAnimatedValue();
-            r.view.setTranslationX(f);
+            r.view.setTranslationX((float) x.getAnimatedValue());
             place();
-            if (f != to || !away || r.leaving) return;
+            if (x.getAnimatedFraction() < 1 || !away || r.leaving) return;
             host.dismiss(r.note);
             waitForPhone(900);
         });

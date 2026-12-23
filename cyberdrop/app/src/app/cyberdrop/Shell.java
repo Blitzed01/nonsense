@@ -181,6 +181,7 @@ final class Shell {
 
     static boolean hotspot(boolean on) { return helped(ShellService.HOTSPOT, on ? 1 : 0); }
     static boolean dataSim(int subscription) { return helped(ShellService.DATA_SIM, subscription); }
+    static boolean dark(boolean on) { return helped(ShellService.DARK, on ? 1 : 0); }
 
     private static boolean helped(int what, int value) {
         Result r = call(what, in -> in.writeInt(value), () -> null);

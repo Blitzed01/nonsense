@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.SeekBar;
 
@@ -26,12 +27,14 @@ final class SliderView extends View {
     private final Level level;
     private final Paint rest = Look.fill(Look.TRACK), full = Look.fill(Look.YELLOW), back = Look.fill(Look.PANEL);
     private final Drawable low, medium, high, autoOn, autoOff;
-    private boolean drag, onAuto, card;
-    private float value;
+    private final int slop;
+    private boolean touched, drag, onAuto, card;
+    private float value, downX;
 
     SliderView(Context c, Level level) {
         super(c);
         this.level = level;
+        slop = ViewConfiguration.get(c).getScaledTouchSlop();
         low = Look.icon(c, R.drawable.k_sun_low, Look.CYAN);
         medium = Look.icon(c, R.drawable.k_sun_medium, Look.CYAN);
         high = Look.icon(c, R.drawable.k_sun_high, Look.CYAN);
@@ -44,7 +47,8 @@ final class SliderView extends View {
     /** Draws its own background: the row shown alone while the finger is on the slider. */
     void setCard(boolean on) { card = on; }
 
-    boolean dragging() { return drag; }
+    /** A finger came down on the track. Sideways it moves the knob, up or down it is meant for the panel. */
+    boolean touched() { return touched; }
 
     void show(float v) {
         if (drag) return;
@@ -74,23 +78,19 @@ final class SliderView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                float x = e.getX();
-                if (x > right() + U.dp(TRACK_GAP / 2)) {
-                    onAuto = true;
-                    return true;
-                }
-                if (x < left() - U.dp(TRACK_GAP)) return false;
-                drag = true;
-                getParent().requestDisallowInterceptTouchEvent(true);
-                level.dragging(true);
-                move(e.getX(), false);
-                return true;
+                downX = e.getX();
+                onAuto = downX > right() + U.dp(TRACK_GAP / 2);
+                touched = !onAuto && downX >= left() - U.dp(TRACK_GAP);
+                return onAuto || touched;
             case MotionEvent.ACTION_MOVE:
+                if (touched && !drag && Math.abs(e.getX() - downX) > slop) begin();
                 if (drag) move(e.getX(), false);
                 return true;
             case MotionEvent.ACTION_UP:
-                if (drag) move(e.getX(), true);
-                else if (onAuto && e.getX() > right() && e.getY() >= 0 && e.getY() <= getHeight()) {
+                if (touched) {
+                    if (!drag) begin();             // a tap brings the knob there as well
+                    move(e.getX(), true);
+                } else if (onAuto && e.getX() > right() && e.getY() >= 0 && e.getY() <= getHeight()) {
                     performClick();
                     level.setAuto(!level.auto());
                     invalidate();
@@ -105,9 +105,15 @@ final class SliderView extends View {
         return super.onTouchEvent(e);
     }
 
+    private void begin() {
+        drag = true;
+        getParent().requestDisallowInterceptTouchEvent(true);
+        level.dragging(true);
+    }
+
     private void end() {
         if (drag) level.dragging(false);
-        drag = onAuto = false;
+        touched = drag = onAuto = false;
     }
 
     private void move(float x, boolean last) {

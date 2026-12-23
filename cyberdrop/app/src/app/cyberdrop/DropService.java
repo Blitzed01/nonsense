@@ -42,9 +42,11 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Toast;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The centre of the app: a clear strip over the status bar catches the swipe, a window above everything shows the panel, and
@@ -192,6 +194,7 @@ public final class DropService extends AccessibilityService implements PanelView
 
     private void tearDown() {
         letGo();
+        if (panel != null) panel.still();
         for (View v : new View[] {panel, strip}) {
             if (v == null) continue;
             try {
@@ -203,7 +206,7 @@ public final class DropService extends AccessibilityService implements PanelView
     }
 
     private void rebuild() {
-        boolean open = panel.openness() > 0, whole = panel.isWhole();
+        boolean open = awake || panel.pulled(), whole = panel.isWhole();       // not one that is just closing
         tearDown();
         build();
         signals.watch(false);
@@ -345,6 +348,8 @@ public final class DropService extends AccessibilityService implements PanelView
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
+            // the phone may have been locked a moment ago; and a finger that was turned away stays so until it lifts
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN ? !watcher.armed() : !down) return false;
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     hold();                 // first of all, before the finger has moved
@@ -379,9 +384,10 @@ public final class DropService extends AccessibilityService implements PanelView
                     }
                     break;
                 case MotionEvent.ACTION_CANCEL:
+                    follow(e);              // a pop-up may take the finger before any other event got here
                     done();
                     Trail.add("strip: finger taken after " + Math.round(e.getY() - downY) + " px, " + (e.getEventTime() - e.getDownTime()) + " ms");
-                    if (!pulled) {
+                    if (!pulled || !awake && !panel.pulled()) {     // or it was closed meanwhile, by the lock or a call
                         panel.hide(false);
                         break;
                     }
@@ -563,7 +569,11 @@ public final class DropService extends AccessibilityService implements PanelView
         covering = false;
         panel.cover(false);
     }
-    @Override public void locked() { if (up) panel.hide(false); }
+    @Override public void locked() {
+        if (!up) return;
+        if (!strip.down) strip.setVisibility(View.INVISIBLE);       // at once; arrange() brings it back
+        panel.hide(false);
+    }
 
     /** Shows the phone's own panel once. */
     void theirs(boolean quick) {
@@ -822,7 +832,9 @@ public final class DropService extends AccessibilityService implements PanelView
     @Override public void open(Note n, View from) {
         PendingIntent p = n.open;
         if (p == null && n.media != null) p = new MediaController(this, n.media).getSessionActivity();
-        if (fire(p) && n.autoCancel && NoteService.running != null) NoteService.running.dismiss(List.of(n));
+        if (!fire(p)) return;
+        hide();             // also when the tap goes to a service first that opens the page
+        if (n.autoCancel && NoteService.running != null) NoteService.running.dismiss(List.of(n));
     }
 
     @Override public void act(Note n, Note.Action a, View from) {
@@ -845,7 +857,16 @@ public final class DropService extends AccessibilityService implements PanelView
     }
 
     @Override public void dismiss(Note n) { if (NoteService.running != null) NoteService.running.dismiss(List.of(n)); }
-    @Override public void clearAll(List<Note> list) { if (NoteService.running != null) NoteService.running.dismiss(list); }
+
+    /** Closes the panel, too, when nothing is left that could be cleared. */
+    @Override public void clearAll(List<Note> list) {
+        if (NoteService.running != null) NoteService.running.dismiss(list);
+        Set<String> out = new HashSet<>();
+        for (Note n : list) out.add(n.key);
+        for (Note n : notes) if (n.dismissable() && !out.contains(n.key)) return;
+        hide();
+    }
+
     @Override public MediaCard media(MediaSession.Token t) { return new MediaCard(panel.getContext(), new MediaController(this, t), this); }
 
     /** For layouts other apps bring along: their dark variant, and the panel closes when a button in there opens something. */

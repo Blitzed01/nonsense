@@ -66,6 +66,7 @@ public final class ReplyActivity extends Activity {
         LinearLayout line = new LinearLayout(this);
         line.setGravity(Gravity.CENTER_VERTICAL);
         field = new EditText(this);
+        field.setId(n.key.hashCode() & 0xFFFFFF | 1);       // one per chat: what was typed then survives another "Reply" there, and only there
         field.setTextColor(0xFFFFFFFF);
         field.setHintTextColor(Look.TEXT2);
         field.setTextSize(16);
@@ -85,6 +86,12 @@ public final class ReplyActivity extends Activity {
         setContentView(all);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         field.requestFocus();
+    }
+
+    /** "Reply" was tapped in another notification while this page was still open. */
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (next != null) recreate();
     }
 
     @Override public void onWindowFocusChanged(boolean has) {

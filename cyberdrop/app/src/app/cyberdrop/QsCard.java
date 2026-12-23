@@ -258,16 +258,16 @@ final class QsCard extends ViewGroup {
             case MotionEvent.ACTION_DOWN:
                 paging = false;
                 downX = e.getX();
-                downY = e.getY();
-                if (turn.running()) {
-                    turn.stop();
+                downY = e.getRawY();        // on the screen: the card itself may still be sliding in
+                // a page on its way can be caught; it looks finished long before it is, so then taps count already
+                if (turn.running() && Math.abs(turn.goal() - page) > .03f && e.getY() < height()) {
                     begin(e);
                     return true;
                 }
                 return false;
             case MotionEvent.ACTION_MOVE:
                 float dx = Math.abs(e.getX() - downX);
-                if (full >= 1 && pages() > 1 && dx > slop && dx > Math.abs(e.getY() - downY)) {
+                if (!slider.touched() && full > .5f && pages() > 1 && dx > slop && dx > Math.abs(e.getRawY() - downY)) {
                     begin(e);
                     return true;
                 }
@@ -276,9 +276,10 @@ final class QsCard extends ViewGroup {
     }
 
     private void begin(MotionEvent e) {
+        turn.stop();
         paging = true;
         startPage = page;
-        downX += U.clamp(e.getX() - downX, -slop, slop);
+        downX = e.getX();
         getParent().requestDisallowInterceptTouchEvent(true);
         if (speed != null) speed.recycle();
         speed = VelocityTracker.obtain();
@@ -303,8 +304,8 @@ final class QsCard extends ViewGroup {
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 speed.computeCurrentVelocity(1000);
-                float v = -speed.getXVelocity() / w;
-                int to = Math.abs(v) > .4f ? (v > 0 ? (int) Math.floor(startPage + 1.001f) : (int) Math.ceil(startPage - 1.001f)) : Math.round(page);
+                float v = -speed.getXVelocity() / w, from = Math.abs(startPage - Math.round(startPage)) < .1f ? Math.round(startPage) : startPage;
+                int to = Math.abs(v) > .4f ? (int) (v > 0 ? Math.floor(from + 1) : Math.ceil(from - 1)) : Math.round(page);
                 turn.go(page, U.clamp(to, 0, pages() - 1), v, null);
                 speed.recycle();
                 speed = null;

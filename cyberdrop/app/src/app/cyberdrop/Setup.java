@@ -79,6 +79,7 @@ final class Setup {
         Shell.Result r = Shell.sh(String.join("\n",
                 "pm grant " + p + " android.permission.WRITE_SECURE_SETTINGS",
                 "pm grant " + p + " android.permission.READ_PHONE_STATE",
+                "pm grant " + p + " android.permission.POST_NOTIFICATIONS",         // without it the phone drops the service's short messages
                 "cmd appops set " + p + " WRITE_SETTINGS allow",
                 "cmd appops set " + p + " ACCESS_RESTRICTED_SETTINGS allow",
                 "cmd appops set " + p + " AUTO_REVOKE_PERMISSIONS_IF_UNUSED ignore",

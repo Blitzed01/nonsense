@@ -58,6 +58,7 @@ final class PanelView extends ViewGroup {
     private float hole;
     private int mode;
     private float downX, downY, startOpen, startFull, startScroll;
+    private float lowX, lowY;           // where a finger came down at the bottom edge, lowY 0 for none
     private boolean onCard, onList, tap, moved;
     private VelocityTracker speed;
     // the first swipe, driven by the strip over the status bar
@@ -131,8 +132,9 @@ final class PanelView extends ViewGroup {
     // ---- opening and closing
 
     boolean isOpen() { return open > 0 || opening.running(); }
-    boolean isShown100() { return open >= 1; }
     float openness() { return open; }
+    /** Under a finger that came from the top, and not sent away since. */
+    boolean pulled() { return pulling && open > 0; }
 
     /** The finger starts pulling at the top. fingers: two open the whole grid. */
     void pullBegin(boolean both) {
@@ -173,12 +175,14 @@ final class PanelView extends ViewGroup {
 
     private void settle(boolean show, float v) {
         opening.go(open, show ? 1 : 0, v, show ? null : this::gone);
+        if (show && !filling.running()) grow(isWhole(), 0);         // the panel may have been sent away while a finger had the grid half open
         host.going(show);
     }
 
     private void grow(boolean whole, float v) {
-        if (full == (whole ? 1 : 0) && v == 0) return;
-        filling.go(full, whole ? 1 : 0, v, null);
+        int to = whole ? 1 : 0;
+        if (full == to && v == 0 && !filling.running()) return;
+        filling.go(full, to, v, null);
     }
 
     /** There at once, as if it had never been away. */
@@ -195,6 +199,9 @@ final class PanelView extends ViewGroup {
 
     boolean isWhole() { return full > .5f; }
 
+    /** This panel is about to be replaced: nothing of it may move or report any more. */
+    void still() { for (Spring s : new Spring[] {opening, filling, mirroring, uncovering}) s.stop(); }
+
     void show(boolean whole) {
         if (!isOpen()) pullBegin(false);
         pulling = false;
@@ -204,7 +211,7 @@ final class PanelView extends ViewGroup {
 
     void hide(boolean animate) {
         pulling = false;
-        mode = IDLE;
+        mode = DEAD;
         scroller.abortAnimation();
         if (animate && open > 0) {
             settle(false, 0);
@@ -259,7 +266,7 @@ final class PanelView extends ViewGroup {
         loud.layout(x, Math.round(edge), x + loud.getMeasuredWidth(), Math.round(edge) + loud.getMeasuredHeight());
         if (changed || edge != shadedAt) {
             shadedAt = edge;
-            top.setShader(new LinearGradient(0, edge, 0, edge + U.dp(126), 0xFF000000, 0, Shader.TileMode.CLAMP));
+            top.setShader(new LinearGradient(0, 0, 0, U.dp(126), 0xFF000000, 0, Shader.TileMode.CLAMP));
             bottom.setShader(new LinearGradient(0, b - t - U.dp(96), 0, b - t, 0, 0x55000000, Shader.TileMode.CLAMP));
         }
         scroll = U.clamp(scroll, 0, maxScroll());
@@ -267,20 +274,21 @@ final class PanelView extends ViewGroup {
     }
 
     private float maxScroll() {
-        return Math.max(0, topEdge() + card.quickHeight() + U.f(LIST_GAP) + list.total() + bottomInset + U.dp(8) - getHeight());
+        return list.beyond(getHeight() - topEdge() - card.quickHeight() - U.f(LIST_GAP) - bottomInset - U.dp(8));
     }
 
     private void place() {
         if (getWidth() == 0) return;
         card.setFull(full);
         float h = card.height(), edge = topEdge(), shift = -(1 - open) * (edge + h), see = 1 - alone;
+        float up = shift - scroll * (1 - full);         // the whole grid is always at the top; folded again, the list is where it was
         head.setTranslationY(shift);
         head.setAlpha(see);
-        card.setTranslationY(edge + shift - scroll);
+        card.setTranslationY(edge + up);
         card.setAlpha(see);
-        list.setTranslationY(edge + h + U.f(LIST_GAP) + shift - scroll);
+        list.setTranslationY(edge + h + U.f(LIST_GAP) + up);
         list.setAlpha(see * U.part(open, .25f, 1));
-        mirror.setTranslationY(edge + shift - scroll + h - U.dp(QsCard.sliderUp()) - mirror.getHeight() / 2f);
+        mirror.setTranslationY(edge + up + h - U.dp(QsCard.sliderUp()) - mirror.getHeight() / 2f);
         mirror.setAlpha(alone);
         mirror.setVisibility(alone > 0 ? VISIBLE : INVISIBLE);
         invalidate();
@@ -291,9 +299,13 @@ final class PanelView extends ViewGroup {
         int w = getWidth(), h = getHeight();
         shade.setColor(Math.round(255 * Math.max(dim * open, cover) * see) << 24);
         c.drawRect(0, 0, w, h, shade);
-        top.setAlpha(Math.round(255 * open * see));
-        c.drawRect(0, topEdge(), w, topEdge() + U.dp(126), top);
-        bottom.setAlpha(Math.round(255 * open * see));
+        // the shadow below the black strip moves along with it
+        top.setAlpha(Math.round(255 * see));
+        c.save();
+        c.translate(0, head.getHeight() + head.getTranslationY());
+        c.drawRect(0, 0, w, U.dp(126), top);
+        c.restore();
+        bottom.setAlpha(Math.round(255 * U.clamp01(open) * see));
         c.drawRect(0, h - U.dp(96), w, h, bottom);
     }
 
@@ -312,6 +324,8 @@ final class PanelView extends ViewGroup {
             if (speed != null) speed.recycle();
             speed = VelocityTracker.obtain();
             moved = false;
+            lowX = e.getX();
+            lowY = e.getY() > getHeight() - U.dp(56) ? e.getY() : 0;
         }
         if (speed != null) speed.addMovement(e);
         if (e.getActionMasked() == MotionEvent.ACTION_MOVE) moved = true;
@@ -322,7 +336,10 @@ final class PanelView extends ViewGroup {
             super.dispatchTouchEvent(m);
             m.recycle();
         }
-        return super.dispatchTouchEvent(e);
+        super.dispatchTouchEvent(e);
+        // the phone took a finger that moved up from the bottom edge: its gesture for "home", which closes its own dropdown too
+        if (open > 0 && e.getActionMasked() == MotionEvent.ACTION_CANCEL && lowY - e.getY() > Math.abs(e.getX() - lowX)) hide(true);
+        return true;
     }
 
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
@@ -340,23 +357,20 @@ final class PanelView extends ViewGroup {
                     mode = SCROLL;
                     return true;
                 }
-                if (opening.running() || pulling) {
+                if (pulling || opening.running() && opening.goal() < 1) {
                     opening.stop();
                     mode = OPEN;
                     return true;
                 }
-                if (filling.running()) {
-                    filling.stop();
-                    mode = FULL;
-                    return true;
-                }
-                return false;
+                return false;           // still opening or unfolding: it looks finished long before it is, so taps count already
             case MotionEvent.ACTION_MOVE:
                 if (mode != IDLE) return true;
                 float dx = e.getX() - downX, dy = e.getY() - downY;
                 if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx)) {
-                    if (dy > 0) mode = scroll > 0 && !(onCard && e.getY() < topEdge()) ? SCROLL : full < 1 ? FULL : DEAD;
-                    else mode = full > 0 ? FULL : onList && scroll < maxScroll() - 1 ? SCROLL : OPEN;
+                    if (dy > 0) mode = full >= 1 ? DEAD : scroll > 0 && !(onCard && e.getY() < topEdge()) ? SCROLL : FULL;
+                    else mode = full > (filling.goal() > 0 ? 0 : .1f) ? FULL : onList && scroll < maxScroll() - 1 ? SCROLL : OPEN;      // all but folded is folded
+                    if (mode == OPEN) opening.stop();
+                    if (mode == FULL) filling.stop();
                     tap = false;
                     anchor(e);
                     return true;
@@ -384,6 +398,7 @@ final class PanelView extends ViewGroup {
                     float to = startScroll - dy;
                     scroll = U.clamp(to, 0, maxScroll());
                     if (to < -slop && full < 1) {       // pulled past the top: the grid opens under the same finger
+                        filling.stop();
                         anchor(e);
                         mode = FULL;
                     }
@@ -441,7 +456,7 @@ final class PanelView extends ViewGroup {
 
     /** Back folds the grid first and closes the panel second. */
     void back() {
-        if (full > 0 && filling.goal() > 0) grow(false, 0);
+        if (filling.running() ? filling.goal() > 0 : full > 0) grow(false, 0);
         else hide(true);
     }
 

@@ -97,6 +97,9 @@ public final class EditActivity extends Activity {
         }
 
         void load() {
+            removeCallbacks(lift);          // another finger may hold a tile right now
+            held = null;
+            dragging = false;
             Map<String, Tile> all = Tiles.all(null);
             mine.clear();
             rest.clear();

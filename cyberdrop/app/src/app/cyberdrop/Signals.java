@@ -288,6 +288,9 @@ final class Signals {
         });
     }
 
+    /** Something was learned that a tile shows. */
+    void changed() { host.changed(); }
+
     CharSequence wifiName() { return wifi != null && wifi.equals(namedNet) ? name : null; }
 
     private void phone(StatusInfo s, List<Integer> icons) {

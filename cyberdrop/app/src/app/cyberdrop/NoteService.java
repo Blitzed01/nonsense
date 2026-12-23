@@ -38,6 +38,10 @@ public final class NoteService extends NotificationListenerService {
     private final Map<String, Note> all = new LinkedHashMap<>();
     private final Map<String, StatusBarNotification> raw = new LinkedHashMap<>();
     private RankingMap order;
+    /** Removed here, but the system keeps them for its own dropdown: chats answered in its pop-up. */
+    private final Set<String> away = new HashSet<>();
+    /** What rings already; main thread only. */
+    private final Set<String> loud = new HashSet<>();
     /** What was handed over last; main thread only. */
     private List<Note> last = Collections.emptyList();
     private boolean connected;
@@ -59,8 +63,10 @@ public final class NoteService extends NotificationListenerService {
     @Override public void onListenerConnected() {
         connected = true;
         running = this;
+        loud.clear();
         Setup.heal(this);
         work.post(() -> {
+            away.clear();
             all.clear();
             raw.clear();
             try {
@@ -81,9 +87,11 @@ public final class NoteService extends NotificationListenerService {
 
     @Override public void onNotificationPosted(StatusBarNotification s, RankingMap m) {
         if (s == null || !connected) return;
-        if (reader != null && NoteReader.urgent(s)) reader.urgent();
+        if (!NoteReader.urgent(s)) loud.remove(s.getKey());
+        else if (loud.add(s.getKey()) && reader != null) reader.urgent();
         work.post(() -> {
             order = m;
+            away.remove(s.getKey());
             read(s);
             soon();
         });
@@ -91,8 +99,10 @@ public final class NoteService extends NotificationListenerService {
 
     @Override public void onNotificationRemoved(StatusBarNotification s, RankingMap m, int reason) {
         if (s == null) return;
+        loud.remove(s.getKey());
         work.post(() -> {
             order = m;
+            away.remove(s.getKey());
             all.remove(s.getKey());
             raw.remove(s.getKey());
             soon();
@@ -142,7 +152,7 @@ public final class NoteService extends NotificationListenerService {
         Set<String> filtered = new HashSet<>();
         for (Note n : all.values()) {
             Ranking r = new Ranking();
-            if (order == null || !order.getRanking(n.key, r)) continue;
+            if (away.contains(n.key) || order == null || !order.getRanking(n.key, r)) continue;
             Note o = n.copy();
             // the system regroups after posting; the ranking has the last word
             String g = r.getOverrideGroupKey();
@@ -161,6 +171,7 @@ public final class NoteService extends NotificationListenerService {
         for (Map.Entry<String, List<Note>> e : groups.entrySet()) {
             Note head = heads.remove(e.getKey());
             List<Note> kids = e.getValue();
+            if (kids.size() == 1 && head != null && head.clearable && !filtered.contains(e.getKey())) kids.get(0).head = head;
             kids.sort(Comparator.comparingInt(n -> n.rank));
             // players stand alone, and one child alone needs no head
             List<Note> bundled = new ArrayList<>();
@@ -204,9 +215,14 @@ public final class NoteService extends NotificationListenerService {
                 else whole = false;             // removing the head would take this one along
             }
             if (whole) keys.add(n.key);
+            if (whole && n.head != null) keys.add(n.head.key);
         }
         try {
             cancelNotifications(keys.toArray(new String[0]));
+            work.post(() -> {
+                away.addAll(keys);
+                soon();
+            });
         } catch (RuntimeException e) {
             Log.w("CyberDrop", "dismiss failed", e);
         }

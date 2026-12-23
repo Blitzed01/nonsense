@@ -1,5 +1,6 @@
 package app.cyberdrop;
 
+import android.app.UiModeManager;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.os.Binder;
@@ -25,13 +26,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The helper Shizuku starts in a process of its own, with the rights of the phone's shell. It answers this app only and does three
- * things: run a command, switch the hotspot, choose the SIM card for data. The last two have no command. Nothing of the app itself
- * exists in that process.
+ * The helper Shizuku starts in a process of its own, with the rights of the phone's shell. It answers this app only and does four
+ * things: run a command, switch the hotspot, choose the SIM card for data, switch dark mode without losing its schedule. The last
+ * three have no command. Nothing of the app itself exists in that process.
  */
 public final class ShellService extends Binder {
     static final String NAME = "app.cyberdrop.ShellService";
-    static final int RUN = FIRST_CALL_TRANSACTION, HOTSPOT = RUN + 1, DATA_SIM = RUN + 2;
+    static final int RUN = FIRST_CALL_TRANSACTION, HOTSPOT = RUN + 1, DATA_SIM = RUN + 2, DARK = RUN + 3;
     /** Shizuku's own number for "end now". */
     private static final int DESTROY = 16777115;
     /** What a reply may carry; the phone's limit for one message is 1 MB for all together. */
@@ -51,7 +52,7 @@ public final class ShellService extends Binder {
         int from = getCallingUid();
         if (from != owner && from != 2000 && from != 0) return false;
         if (code == DESTROY) System.exit(0);
-        if (code != RUN && code != HOTSPOT && code != DATA_SIM) return false;
+        if (code < RUN || code > DARK) return false;
         int result = 0;
         String said = "";
         long id = clearCallingIdentity();
@@ -64,8 +65,11 @@ public final class ShellService extends Binder {
             } else if (code == HOTSPOT) {
                 result = hotspot(in.readInt() == 1);
                 if (result != 0) said = "tethering error " + result;
-            } else {
+            } else if (code == DATA_SIM) {
                 dataSim(in.readInt());
+            } else {
+                Object done = UiModeManager.class.getMethod("setNightModeActivated", boolean.class).invoke(shell().getSystemService(UiModeManager.class), in.readInt() == 1);
+                result = Boolean.TRUE.equals(done) ? 0 : 1;
             }
         } catch (Throwable e) {         // an error that leaves this method would end the process
             StringWriter w = new StringWriter();
@@ -180,9 +184,12 @@ public final class ShellService extends Binder {
         return error[0];
     }
 
-    private void dataSim(int id) throws Exception {
+    /** The phone switches data off on the card that loses it, so the new one needs it switched on; but only if it was on. */
+    private synchronized void dataSim(int id) throws Exception {
+        TelephonyManager t = shell().getSystemService(TelephonyManager.class);
+        int old = SubscriptionManager.getDefaultDataSubscriptionId();
+        boolean on = old < 0 || t.createForSubscriptionId(old).isDataEnabled();
         SubscriptionManager.class.getMethod("setDefaultDataSubId", int.class).invoke(shell().getSystemService(SubscriptionManager.class), id);
-        TelephonyManager t = shell().getSystemService(TelephonyManager.class).createForSubscriptionId(id);
-        TelephonyManager.class.getMethod("setDataEnabledForReason", int.class, boolean.class).invoke(t, 0, true);
+        if (on) TelephonyManager.class.getMethod("setDataEnabledForReason", int.class, boolean.class).invoke(t.createForSubscriptionId(id), 0, true);
     }
 }

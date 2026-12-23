@@ -9,6 +9,7 @@ final class Spring implements Choreographer.FrameCallback {
     private final To to;
     private final float stiffness, near;
     private float value, speed, goal;
+    private double w;
     private long last;
     private boolean running;
     private Runnable then;
@@ -33,7 +34,10 @@ final class Spring implements Choreographer.FrameCallback {
         stop();
         this.value = from;
         this.goal = goal;
-        this.speed = speed;
+        float way = goal - from;
+        // a finger faster than the spring would carry it past the goal, so then the spring gets just stiff enough to stop there
+        w = Math.max(Math.sqrt(stiffness), way == 0 ? 0 : speed / way);
+        this.speed = way == 0 ? 0 : speed;
         this.then = then;
         last = 0;
         running = true;
@@ -45,7 +49,7 @@ final class Spring implements Choreographer.FrameCallback {
         float dt = last == 0 ? 1 / 120f : Math.min((now - last) / 1e9f, 1 / 20f);
         last = now;
         // critically damped, solved exactly for this step
-        double w = Math.sqrt(stiffness), x = value - goal, b = speed + w * x, e = Math.exp(-w * dt);
+        double x = value - goal, b = speed + w * x, e = Math.exp(-w * dt);
         value = (float) (goal + (x + b * dt) * e);
         speed = (float) ((b - w * (x + b * dt)) * e);
         if (Math.abs(value - goal) < near && Math.abs(speed) < near * 20) {

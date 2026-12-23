@@ -49,7 +49,7 @@ final class Tiles {
     /** All of them; the order is the standard one, twelve to a page. The first six are the ones on the 8T's own first swipe. */
     static Map<String, Tile> all(Signals s) {
         Map<String, Tile> m = new LinkedHashMap<>();
-        for (Tile t : new Tile[] {new Wifi(s), new Data(), new Bluetooth(), new Torch(s), new Rotate(), new Saver(), new Airplane(), new Night(), new Location(), new Sound(),
+        for (Tile t : new Tile[] {new Wifi(s), new Data(), new Bluetooth(), new Torch(s), new Rotate(), new Saver(), new Airplane(), new Night(s), new Location(), new Sound(),
                 new Dnd(), new Nfc(), new Dark(), new Hotspot(), new DataSaver(), new Invert(), new Cast(), new Record(), new Vpn(s),
                 new Do("power", R.string.t_power, R.drawable.k_power, AccessibilityService.GLOBAL_ACTION_POWER_DIALOG),
                 new Do("shot", R.string.t_shot, R.drawable.k_screenshot, AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT),
@@ -375,7 +375,14 @@ final class Tiles {
     private static final class Night extends Tile {
         private static final String THEIRS = "blue_light_filter", STOCK = "night_display_activated";
 
-        Night() { super("night", R.string.t_night, R.drawable.k_night_light); }
+        private final Signals s;
+        /** What the shell said last, and whether it is being asked. */
+        private volatile boolean on, asking;
+
+        Night(Signals s) {
+            super("night", R.string.t_night, R.drawable.k_night_light);
+            this.s = s;
+        }
 
         @Override void read(Context c, Now n) {
             if (!SAMSUNG) {
@@ -385,9 +392,22 @@ final class Tiles {
             try {
                 both(n, Settings.System.getInt(c.getContentResolver(), THEIRS, 0) != 0);
             } catch (SecurityException e) {
-                Shell.Result r = Shell.sh("settings get system " + THEIRS, 3);
-                both(n, r != null && r.out.trim().equals("1"));
+                both(n, on);
+                ask();
             }
+        }
+
+        /** Where an app may not read the setting, the shell can. It may take seconds to start, and nothing should wait for that. */
+        private void ask() {
+            if (asking || !Shell.ready()) return;
+            asking = true;
+            Shell.later(() -> {
+                Shell.Result r = Shell.sh("settings get system " + THEIRS, 3);
+                asking = false;
+                if (r == null || r.out.trim().equals("1") == on) return;
+                on = !on;
+                s.changed();
+            });
         }
 
         @Override boolean set(Context c, int goal, int way) {
@@ -399,14 +419,20 @@ final class Tiles {
     }
 
     private static final class Dark extends Tile {
+        /** The helper took the last request, so the phone knows what is wanted. */
+        private volatile boolean taken;
+
         Dark() { super("dark", R.string.t_dark, R.drawable.k_dark); }
 
         /** From the system's own configuration: this app's views may be set to dark for good. */
         @Override void read(Context c, Now n) { both(n, (Resources.getSystem().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES); }
 
         @Override boolean set(Context c, int goal, int way) {
-            if (way == 0) return Shell.go("cmd uimode night " + word(goal, "yes", "no"));
-            if (way != 1 || darkLocked()) return false;
+            if (way == 0) return taken = Shell.dark(goal > 0);
+            // battery saver can hold the screen dark whatever is asked; the other ways would only delete the schedule then
+            if (taken && c.getSystemService(PowerManager.class).isPowerSaveMode()) return false;
+            if (way == 1) return Shell.go("cmd uimode night " + word(goal, "yes", "no"));
+            if (darkLocked()) return false;
             c.getSystemService(UiModeManager.class).setNightMode(goal > 0 ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO);
             return true;
         }
@@ -444,7 +470,8 @@ final class Tiles {
             n.label = c.getString(NAME[n.value]);
         }
 
-        @Override int next() { return value <= 0 ? 2 : value - 1; }
+        /** Silent needs the shell; without it the tile goes to and fro between ring and vibrate. */
+        @Override int next() { return value <= 0 || value == 1 && !Shell.ready() ? 2 : value - 1; }
 
         @Override void guess(int goal, Now n) {
             n.state = goal > 0 ? ON : OFF;
@@ -453,8 +480,8 @@ final class Tiles {
 
         @Override boolean set(Context c, int goal, int way) {
             if (way == 0) return Shell.go("cmd audio set-ringer-mode " + new String[] {"SILENT", "VIBRATE", "NORMAL"}[goal]);
-            if (way != 1) return false;
-            // this way silence also switches "do not disturb" on; without the shell there is no other
+            // this way silence would switch "do not disturb" on, and the other two would switch it off
+            if (way != 1 || goal == 0 || quiet(c)) return false;
             c.getSystemService(AudioManager.class).setRingerMode(goal);
             return true;
         }

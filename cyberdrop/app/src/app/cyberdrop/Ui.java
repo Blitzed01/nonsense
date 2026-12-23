@@ -10,6 +10,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -141,8 +142,10 @@ final class Ui {
 
     /** A track with a knob, like the brightness slider. */
     static final class Bar extends View {
-        private final int from, to;
+        private final int from, to, slop;
         private int v;
+        private float downX;
+        private boolean drag;
         private final Changed changed;
         private final Paint rest = Look.fill(Look.TRACK), full = Look.fill(Look.YELLOW);
 
@@ -152,6 +155,7 @@ final class Ui {
             this.to = to;
             this.v = v;
             this.changed = changed;
+            slop = ViewConfiguration.get(c).getScaledTouchSlop();
         }
 
         private float edge() { return dp(getContext(), 9); }
@@ -166,8 +170,18 @@ final class Ui {
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            getParent().requestDisallowInterceptTouchEvent(true);
-            boolean last = e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL;
+            int a = e.getActionMasked();
+            boolean last = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL;
+            if (a == MotionEvent.ACTION_DOWN) {
+                downX = e.getX();
+                drag = false;
+            }
+            // up and down scrolls the page, also from here
+            if (!drag && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_MOVE && Math.abs(e.getX() - downX) > slop)) {
+                drag = true;
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            if (!drag) return true;
             int n = Math.round(U.lerp(from, to, U.part(e.getX(), edge(), getWidth() - edge())));
             if (n != v || last) {
                 v = n;

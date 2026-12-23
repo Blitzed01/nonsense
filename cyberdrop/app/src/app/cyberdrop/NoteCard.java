@@ -55,9 +55,11 @@ class NoteCard extends ViewGroup {
     private final List<Block> blocks = new ArrayList<>();
     private Bitmap roundOf;
     private float textBottom, pictureTop, pictureHeight;
-    private FrameLayout remote;
+    private Guard remote;
+    /** What the foreign layout shows. */
+    private RemoteViews shown;
     private boolean remoteBig, remoteFailed;
-    private final List<ActionView> buttons = new ArrayList<>();
+    private final List<ActionView> buttons = new ArrayList<>(), kept = new ArrayList<>();
     private float downX, downY;
     private int builtFor = -1;
 
@@ -102,8 +104,6 @@ class NoteCard extends ViewGroup {
         }
         Look.tint(arrow, strong);
         remoteFailed = false;
-        if (remote != null) removeView(remote);
-        remote = null;
         rebuild();
     }
 
@@ -148,10 +148,16 @@ class NoteCard extends ViewGroup {
     }
 
     private void build(int width) {
+        kept.addAll(buttons);
+        buttons.clear();
+        fill(width);
+        for (ActionView v : kept) removeView(v);
+        kept.clear();
+    }
+
+    private void fill(int width) {
         builtFor = width;
         blocks.clear();
-        for (ActionView v : buttons) removeView(v);
-        buttons.clear();
         name.setTextSize(U.dp(12));
         titleP.setTextSize(U.dp(14));
         textP.setTextSize(U.dp(14));
@@ -162,6 +168,8 @@ class NoteCard extends ViewGroup {
         float x = U.dp(PAD);
         int wide = Math.round(width - 2 * x);
         if (guts) {
+            if (remote != null) removeView(remote);
+            remote = null;
             put(oneLine(note.title.length() > 0 ? note.title : note.text), titleP, x, U.dp(TITLE_BASE), wide, 1);
             textBottom = U.dp(TITLE_BASE + 14);
             addButton(getContext().getString(R.string.note_settings), Look.CYAN, v -> host.guts(note, SETTINGS));
@@ -255,10 +263,13 @@ class NoteCard extends ViewGroup {
     }
 
     private void addButton(CharSequence t, int color, OnClickListener l) {
-        ActionView v = new ActionView(getContext(), t, color);
+        // the same button stays the same view: with a progress that comes every second it would vanish from under the finger
+        ActionView v = null;
+        for (ActionView k : kept) if (v == null && k.is(t, color)) v = k;
+        if (v == null) addView(v = new ActionView(getContext(), t, color));
+        else kept.remove(v);
         v.setOnClickListener(l);
         buttons.add(v);
-        addView(v);
     }
 
     private boolean wantsRemote() {
@@ -268,19 +279,22 @@ class NoteCard extends ViewGroup {
     }
 
     private void showRemote(boolean big) {
-        if (remote != null && remoteBig == big) return;
+        RemoteViews r = big ? note.customBig : note.custom;
+        // Its buttons must not vanish from under a finger, so new contents wait until that lifts. They never go onto the old
+        // views: apps count on a fresh layout for every update, and what they add to it would pile up.
+        if (remote != null && remoteBig == big && (shown == r || remote.held)) return;
         if (remote != null) removeView(remote);
         remote = null;
-        FrameLayout f = new Guard(getContext(), () -> {
+        Guard f = new Guard(getContext(), () -> {
             remoteFailed = true;
             rebuild();
-        });
+        }, this::rebuild);
         try {
-            RemoteViews r = big ? note.customBig : note.custom;
             View v = r.apply(host.remoteContext(), f);
             lighten(v);
             f.addView(v);
             remote = f;
+            shown = r;
             remoteBig = big;
             addView(f, 0);
         } catch (Exception | LinkageError | OutOfMemoryError e) {      // another app's layout can fail in any way it likes
@@ -302,12 +316,15 @@ class NoteCard extends ViewGroup {
 
     /** Holds another app's layout. Whatever goes wrong in there ends here. */
     private static final class Guard extends FrameLayout {
-        private final Runnable broken;
+        private final Runnable broken, lifted;
         private boolean dead;
+        /** A finger is on something in there. */
+        boolean held;
 
-        Guard(Context c, Runnable broken) {
+        Guard(Context c, Runnable broken, Runnable lifted) {
             super(c);
             this.broken = broken;
+            this.lifted = lifted;
         }
 
         private void fail(RuntimeException e) {
@@ -347,7 +364,14 @@ class NoteCard extends ViewGroup {
 
         @Override public boolean dispatchTouchEvent(MotionEvent e) {
             try {
-                return !dead && super.dispatchTouchEvent(e);
+                int a = e.getActionMasked();
+                boolean used = !dead && super.dispatchTouchEvent(e);
+                if (a == MotionEvent.ACTION_DOWN) held = used;
+                else if (held && (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL)) post(() -> {       // after the click, which is posted as well
+                    held = false;
+                    lifted.run();
+                });
+                return used;
             } catch (RuntimeException x) {
                 fail(x);
                 return false;
@@ -538,6 +562,8 @@ class NoteCard extends ViewGroup {
             setClickable(true);
             setFocusable(true);
         }
+
+        boolean is(CharSequence t, int color) { return text.toString().contentEquals(t == null ? "" : t) && p.getColor() == color; }
 
         @Override protected void onMeasure(int w, int h) {
             setMeasuredDimension(Math.min(MeasureSpec.getSize(w), Math.max(U.idp(48), (int) Math.ceil(p.measureText(text, 0, text.length()) + U.dp(24)) + 1)), MeasureSpec.getSize(h));

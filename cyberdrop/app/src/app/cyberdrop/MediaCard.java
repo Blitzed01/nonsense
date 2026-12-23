@@ -17,6 +17,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 
 /** What is playing: cover, title, artist, three buttons; opened, also the position in the track. */
@@ -28,7 +29,7 @@ final class MediaCard extends ViewGroup {
     private final Host host;
     private final MediaController control;
     private Note note;
-    private boolean open, playing, canSeek, seeking;
+    private boolean open, playing, canSeek, onTrack, seeking;
     private CharSequence title = "", artist = "";
     private long length, at, atTime;
     private float rate, seekTo;
@@ -39,6 +40,7 @@ final class MediaCard extends ViewGroup {
     private final Drawable arrow, play, pause;
     private final Knob previous, toggle, next;
     private float downX, downY;
+    private final int slop;
 
     private final MediaController.Callback changes = new MediaController.Callback() {
         @Override public void onPlaybackStateChanged(PlaybackState s) { state(s); }
@@ -49,6 +51,7 @@ final class MediaCard extends ViewGroup {
         super(c);
         this.control = control;
         this.host = host;
+        slop = ViewConfiguration.get(c).getScaledTouchSlop();
         setWillNotDraw(false);
         arrow = Look.icon(c, R.drawable.k_expand, Look.NOTE_TEXT);
         play = Look.icon(c, R.drawable.k_media_play, 0xFFFFFFFF);
@@ -249,35 +252,45 @@ final class MediaCard extends ViewGroup {
 
     // ---- touch
 
+    /** A finger came down on the track. Sideways it moves the knob, up or down it scrolls the list. */
+    boolean onTrack() { return onTrack; }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                downX = e.getX();
-                downY = e.getY();
-                if (open && canSeek && length > 0 && Math.abs(downY - U.dp(HEIGHT + 8)) < U.dp(18)) {
-                    seeking = true;
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                }
+        int a = e.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            downX = e.getX();
+            downY = e.getY();
+            onTrack = open && canSeek && length > 0 && Math.abs(downY - U.dp(HEIGHT + 8)) < U.dp(18);
         }
-        if (!seeking) return super.onTouchEvent(e);
+        if (!onTrack) return super.onTouchEvent(e);
+        if (!seeking && (a == MotionEvent.ACTION_UP || Math.abs(e.getX() - downX) > slop)) {
+            seeking = true;
+            getParent().requestDisallowInterceptTouchEvent(true);
+        }
         seekTo = U.part(e.getX(), U.dp(NoteCard.PAD), getWidth() - U.dp(NoteCard.PAD));
-        if (e.getActionMasked() == MotionEvent.ACTION_UP) {
+        if (a == MotionEvent.ACTION_UP) {
             long to = (long) (seekTo * length);
             control.getTransportControls().seekTo(to);
             at = to;
             atTime = SystemClock.elapsedRealtime();
-            seeking = false;
-        } else if (e.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            seeking = false;
         }
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) onTrack = seeking = false;
         invalidate();
         return true;
+    }
+
+    void fold() {
+        if (!open) return;
+        open = false;
+        requestLayout();
+        invalidate();
     }
 
     @Override public boolean performClick() {
         super.performClick();
         if (length > 0 && downY < U.dp(NoteCard.HEAD_Y * 2) && downX > getWidth() - U.dp(NoteCard.PAD + NoteCard.ARROW + 24)) {
             open = !open;
+            ((NoteList) getParent()).glide();
             requestLayout();
             invalidate();
         } else if (note != null) {
