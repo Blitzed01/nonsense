@@ -66,7 +66,7 @@ final class Proof {
     /** before: detail of the bare screen, after: with the panel over it, light: what the darkening leaves of it (1 - dim). */
     static int judge(float before, float after, float light) {
         float want = before * light;            // left over if nothing were blurred
-        if (want < 2) return UNKNOWN;           // a plain background says nothing: what is left there may be the panel's own light
+        if (want < 4) return UNKNOWN;           // a plain background says nothing: what is left there may be the panel's own light and shadows, up to 2 of them
         return after < want * .35f ? SOFT : after > want * .65f ? SHARP : UNKNOWN;
     }
 }
