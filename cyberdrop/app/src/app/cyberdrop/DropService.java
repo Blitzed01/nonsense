@@ -115,7 +115,7 @@ public final class DropService extends AccessibilityService implements PanelView
         tiles = Tiles.all(signals);
         watcher = new Watcher(this, this);
         parts();
-        build();
+        if (!built()) return;
         watcher.start();
         IntentFilter f = new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         registerReceiver(away, f, Context.RECEIVER_EXPORTED);
@@ -137,6 +137,7 @@ public final class DropService extends AccessibilityService implements PanelView
     }
 
     private void end() {
+        main.removeCallbacks(retry);
         if (!up) return;
         up = false;
         Trail.add("service: off");
@@ -223,6 +224,27 @@ public final class DropService extends AccessibilityService implements PanelView
         Trail.state("screen", screen.width() + "x" + screen.height() + ", bar " + stripAt.height + ", hole " + hole(m.getWindowInsets()) + ", scale " + U.k);
     }
 
+    /**
+     * False: Android has let go of this service already, because it was switched off, or off and on again, at this very moment, and takes no windows from it.
+     * That is no error of this app and must not count as one. The next connection comes by itself; should none come, there is another try, and the fourth refusal counts.
+     */
+    private boolean built() {
+        try {
+            build();
+            refused = 0;
+            return true;
+        } catch (WindowManager.BadTokenException e) {
+            if (++refused > 3) throw e;
+            Trail.add("service: let go of already, no windows");
+            end();
+            main.postDelayed(retry, 1000);
+            return false;
+        }
+    }
+
+    private int refused;
+    private final Runnable retry = () -> { if (!up) onServiceConnected(); };
+
     private void tearDown() {
         letGo();
         if (panel != null) panel.still();
@@ -252,7 +274,7 @@ public final class DropService extends AccessibilityService implements PanelView
     private void rebuild() {
         boolean open = awake || panel.pulled(), whole = panel.isWhole();       // not one that is just closing
         tearDown();
-        build();
+        if (!built()) return;
         signals.watch(false);
         if (open) {
             look();
@@ -313,6 +335,7 @@ public final class DropService extends AccessibilityService implements PanelView
         if (!up || panel == null || strip.down) return;
         if (!m.getBounds().equals(screen)) {
             rebuild();
+            if (!up) return;
         } else {
             insets(m.getWindowInsets());
             int h = Math.max(1, bar(m.getWindowInsets()));
