@@ -70,6 +70,7 @@ final class Glass {
         LIT.shade = .32f;
         // the slider that stays alone over the screen, and below words that would otherwise lie on the darkened app itself, see words()
         ROW.line = ROW.neon = 0;
+        ROW.shade = .16f;                               // nothing is darkened around it
         FOOT.line = FOOT.neon = 0;
         FOOT.shade = .32f;
     }
