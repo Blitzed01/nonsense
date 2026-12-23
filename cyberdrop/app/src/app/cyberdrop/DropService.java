@@ -638,10 +638,10 @@ public final class DropService extends AccessibilityService implements PanelView
 
     @Override public void noBlur() { main.post(() -> { if (up) glass(); }); }
 
-    /** Not while the panel itself still moves. */
+    /** Not while the panel itself still moves, and not while the phone's own dropdown lies below it. */
     private final Runnable fresh = () -> {
         if (!up || shot == null || panel.getVisibility() != View.VISIBLE) return;
-        if (awake && panel.openness() >= 1) shot.take(panel);
+        if (awake && !covering && panel.openness() >= 1) shot.take(panel);
         else follow(300);
     };
 
@@ -651,6 +651,7 @@ public final class DropService extends AccessibilityService implements PanelView
      */
     private void follow(int ms) {
         main.removeCallbacks(fresh);
+        if (route == Glass.LIVE && pane != null) return;        // blur in a window of its own is not left out of the picture: it would look as if something had moved
         if (route != Glass.FLAT && Prefs.moves(this) && Prefs.skips(this) && !SemBlur.saving(this)) main.postDelayed(fresh, ms);
     }
 

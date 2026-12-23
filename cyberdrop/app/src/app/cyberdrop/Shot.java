@@ -54,6 +54,7 @@ final class Shot {
     private static final int GAP = 340;         // Android refuses a second picture within 333 ms
     private static final int LATE = 1500;       // no answer after so many ms: there will be none
     private static final int SLOW = 300;        // from here on a picture is worth a line in the log
+    private static final int COUNTS = 50;       // so many ms after leaveOut() the mark counts, should the phone not say so
     /** Less than this (Pics.moved) and nothing moves behind the panel. */
     static final float STILL = .5f;
     private static final ColorSpace SRGB = ColorSpace.get(ColorSpace.Named.SRGB);
@@ -152,12 +153,23 @@ final class Shot {
     static Bitmap readable(Bitmap b) { return b.copy(Bitmap.Config.ARGB_8888, false); }
 
     private void ask(int mine, View own) {
+        boolean[] sent = {false};
+        Runnable go = () -> {
+            if (sent[0] || mine != turn) return;
+            sent[0] = true;
+            shoot(mine);
+        };
+        if (leaveOut(own, go)) main.postDelayed(go, COUNTS);
+        else go.run();
+    }
+
+    private void shoot(int mine) {
         long t0 = asked = SystemClock.uptimeMillis();
-        leaveOut(own);
+        Runnable done = () -> { if (mine == turn) putBack(); };        // the mark of a newer picture is not this one's to take away; one that nobody wants any more goes by itself, see leaveOut()
         try {
             service.takeScreenshot(Display.DEFAULT_DISPLAY, work::post, new AccessibilityService.TakeScreenshotCallback() {
                 @Override public void onSuccess(AccessibilityService.ScreenshotResult r) {
-                    main.post(back);
+                    main.post(done);
                     long t1 = SystemClock.uptimeMillis();
                     Pics p = null;
                     try (HardwareBuffer b = r.getHardwareBuffer()) {
@@ -175,12 +187,12 @@ final class Shot {
                 }
 
                 @Override public void onFailure(int code) {
-                    main.post(back);
+                    main.post(done);
                     Trail.add("picture refused: " + code);
                 }
             });
         } catch (RuntimeException | LinkageError e) {
-            back.run();
+            done.run();
             Trail.add("picture: " + e);
         }
     }
@@ -192,24 +204,26 @@ final class Shot {
     /** The picture is taken, or it never comes: the owner's own screenshots show the panel again. */
     private final Runnable back = this::putBack;
 
-    private void leaveOut(View own) {
-        if (own == null) return;
+    /** True: the panel is there and got its mark. That counts only from the phone's next frame on, a picture asked for before still shows the panel: go runs as soon as it does. */
+    private boolean leaveOut(View own, Runnable go) {
+        if (own == null) return false;
         waiting = true;
         main.removeCallbacks(back);
         main.postDelayed(back, 1000);
-        if (flag(surface(own))) return;
+        if (flag(surface(own), go)) return true;
         // the panel sleeps without a surface: the new one is marked just before its first frame
         own.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
                 own.getViewTreeObserver().removeOnPreDrawListener(this);
-                if (waiting) flag(surface(own));
+                if (waiting) flag(surface(own), null);
                 return true;
             }
         });
+        return false;
     }
 
-    private boolean flag(SurfaceControl s) {
-        if (s == null || !mark(s, true)) return false;
+    private boolean flag(SurfaceControl s, Runnable go) {
+        if (s == null || !mark(s, true, go == null ? null : () -> main.post(go))) return false;
         left = s;
         return true;
     }
@@ -217,7 +231,7 @@ final class Shot {
     private void putBack() {
         waiting = false;
         main.removeCallbacks(back);
-        if (left != null) mark(left, false);
+        if (left != null) mark(left, false, null);
         left = null;
     }
 
@@ -230,10 +244,13 @@ final class Shot {
         }
     }
 
-    private static boolean mark(SurfaceControl s, boolean on) {
+    /** counts: runs, on any thread, as soon as the phone goes by it; or null. */
+    private static boolean mark(SurfaceControl s, boolean on, Runnable counts) {
         try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
             if (!s.isValid()) return false;
-            t.setSkipScreenshot(s, on).apply();
+            t.setSkipScreenshot(s, on);
+            if (counts != null) t.addTransactionCommittedListener(Runnable::run, counts::run);
+            t.apply();
             return true;
         } catch (LinkageError | RuntimeException e) {
             Trail.add("skip flag: " + e);
