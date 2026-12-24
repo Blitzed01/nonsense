@@ -126,7 +126,7 @@ final class NoteList extends ViewGroup {
                 b = Math.max(b, gone.get(j).y + gone.get(j).h);
             }
             boolean stays = false;
-            for (Row r : rows) stays |= r.section == section;
+            for (int k = 0; k < rows.size(); k++) stays |= rows.get(k).section == section;
             if (stays) continue;
             box.set(0, t - edge, getWidth(), b + edge);
             tell(gone, box, i, j - 1);

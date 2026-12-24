@@ -322,7 +322,7 @@ class NoteCard extends ViewGroup {
         try {
             View v = r.apply(host.remoteContext(), f);
             lighten(v, glass ? 4.5f : 3, glass ? 4.5f : 7);
-            if (glass) icons(v);
+            if (glass && back.getColor() == Look.PANEL) icons(v);          // a card in a colour of the app's own is no glass
             f.addView(v);
             remote = f;
             shown = r;
