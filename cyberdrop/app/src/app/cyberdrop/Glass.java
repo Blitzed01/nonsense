@@ -183,6 +183,17 @@ final class Glass {
             fade.setInputShader("soft", copies[2]);
             fade.setInputShader("deep", copies[3]);
             between();
+            if (p != null) return;
+            letGo(all);
+            letGo(rim);
+            letGo(inner);
+        }
+
+        /** A paint holds on to what its shader was when it was last drawn, here the picture of the screen, and once the panel is closed nothing draws it again. */
+        private static void letGo(Paint p) {
+            Shader s = p.getShader();
+            p.setShader(null);
+            p.setShader(s);
         }
 
         /** from: the softness lies between this copy and the next. */
