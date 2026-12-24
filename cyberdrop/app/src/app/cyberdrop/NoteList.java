@@ -37,6 +37,7 @@ final class NoteList extends ViewGroup {
 
     // measured: sections stand 4 dp apart; a title row is 40 dp and has a 1 dp line below it
     private static final float GAP = 4, TITLE = 39, DIVIDER = 1, FOOT_GAP = 7.7f, FOOT = 48;
+    private static final float LIFT = 12;           // a new row comes from so far above its place
 
     private static final class Row {
         final View view;
@@ -343,7 +344,7 @@ final class NoteList extends ViewGroup {
         animateNext = false;
         for (Row row : rows) {
             if (row.fresh) {        // a new row grows in at its place
-                row.y = row.y1 - U.dp(12);
+                row.y = row.y1 - U.dp(LIFT);
                 row.h = row.h1;
                 row.alpha = 0;
                 row.fresh = false;
@@ -409,13 +410,16 @@ final class NoteList extends ViewGroup {
     /** Calls back with the box of every section as it stands right now. */
     private interface Each { void box(RectF b, int from, int to); }
 
+    /** Where the place of a row begins. A new one comes from a little above it, and on glass nothing would hide that over what lies there. */
+    private float top(Row r) { return glass ? r.y + U.dp(LIFT) * (1 - r.alpha) : r.y; }
+
     private void sections(Each e) {
         float edge = U.f(QsCard.LINE);
         for (int i = 0; i < rows.size(); ) {
             int j = i;
             while (j + 1 < rows.size() && rows.get(j + 1).section == rows.get(i).section) j++;
             Row a = rows.get(i), b = rows.get(j);
-            box.set(0, a.y - edge, getWidth(), b.y + b.h + edge);
+            box.set(0, top(a) - edge, getWidth(), b.y + b.h + edge);
             e.box(box, i, j);
             i = j + 1;
         }
@@ -439,18 +443,18 @@ final class NoteList extends ViewGroup {
             c.clipPath(clip);
             // on glass a later box hides nothing: while they glide, what lies below it is left out
             for (int k = to + 1, j; glass && part < 1 && k < rows.size(); k = j) {
-                float top = rows.get(k).y - 2 * o, end = top;
+                float top = top(rows.get(k)) - 2 * o, end = top;
                 for (j = k; j < rows.size() && rows.get(j).section == rows.get(k).section; j++) end = rows.get(j).y + rows.get(j).h + 2 * o;
                 if (end > top) c.clipOutRect(0, top, getWidth(), end);
             }
             for (int i = from; i <= to; i++) {
                 Row r = rows.get(i);
-                float above = r.y - U.dp(DIVIDER), end = r.y + r.h;
+                float top = top(r), above = top - U.dp(DIVIDER), end = r.y + r.h;
                 // on glass the rows have no back, so a later one hides nothing: while they glide, what comes in ends where that one still is
-                for (int k = i + 1; glass && part < 1 && k <= to; k++) end = Math.min(end, rows.get(k).y - U.dp(DIVIDER));
-                if (i > from && above < end) c.drawRect(0, above, getWidth(), r.y, between);
+                for (int k = i + 1; glass && part < 1 && k <= to; k++) end = Math.min(end, top(rows.get(k)) - U.dp(DIVIDER));
+                if (i > from && above < end) c.drawRect(0, above, getWidth(), top, between);
                 c.save();
-                c.clipRect(0, r.y, getWidth(), Math.max(r.y, end));
+                c.clipRect(0, top, getWidth(), Math.max(top, end));
                 drawChild(c, r.view, time);
                 c.restore();
             }
