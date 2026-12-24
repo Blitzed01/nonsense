@@ -107,7 +107,7 @@ class NoteCard extends ViewGroup {
         back.setColor(bg);
         strong = !dark ? 0xDE000000 : glass ? Look.GLASS_TITLE : Look.NOTE_TITLE;
         soft = n.colorized ? (dark ? 0xDDFFFFFF : 0xC0000000) : glass ? Look.GLASS_TEXT : Look.NOTE_TEXT;
-        accent = n.colorized ? strong : n.color == 0 ? Look.CYAN : Contrast.readable(n.color, Look.under, 4f);
+        accent = n.colorized ? strong : n.color == 0 ? Look.CYAN : Contrast.readable(n.color, Look.under, glass ? 4.5f : 4f);
         if (n.icon != null) {
             n.icon = n.icon.mutate();
             Look.tint(n.icon, n.colorized ? strong : n.color == 0 ? soft : Contrast.readable(n.color, Look.under, 3f));
@@ -280,7 +280,7 @@ class NoteCard extends ViewGroup {
     }
 
     private void addActions() {
-        for (Note.Action a : note.actions) addButton(a.title, a.color != 0 ? Contrast.readable(a.color, back.getColor() == Look.PANEL ? Look.under : back.getColor(), 3.5f) : accent, v -> host.act(note, a, this));
+        for (Note.Action a : note.actions) addButton(a.title, a.color != 0 ? Contrast.readable(a.color, back.getColor() == Look.PANEL ? Look.under : back.getColor(), glass ? 4.5f : 3.5f) : accent, v -> host.act(note, a, this));
     }
 
     private void addButton(CharSequence t, int color, OnClickListener l) {
