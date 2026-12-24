@@ -67,7 +67,8 @@ final class Shot {
     private volatile int turn;
     private long asked;
     private boolean waits;
-    private int[] last;                         // the softest copy of the picture before; worker thread only
+    private int[] made;                         // the softest copy of the picture that is just being made; worker thread only
+    private volatile int[] last;                // that of the last one that got through, the next is measured against it: one that was thrown away nobody has seen
     private boolean told;                       // how long the first one took stands in the log; worker thread only
     /** How many ms the phone needed for the last picture of look(). */
     volatile int took;
@@ -106,7 +107,7 @@ final class Shot {
     void drop() {
         turn++;
         waits = false;
-        work.post(() -> last = null);
+        last = null;
     }
 
     /**
@@ -192,9 +193,12 @@ final class Shot {
                     // not each of them: there is one for every pull, and one a second while something moves behind the panel
                     if (!told || t2 - t0 > SLOW) Trail.add("picture after " + (t1 - t0) + " + " + (t2 - t1) + " ms");
                     told = true;
+                    int[] now = made;
+                    made = null;
                     main.post(() -> {
-                        if (mine == turn) got.accept(q);
-                        else work.post(() -> last = null);      // nobody has seen it: the next one is not to be measured against it, or it would count as nothing new
+                        if (mine != turn) return;
+                        last = now;
+                        got.accept(q);
                     });
                 }
 
@@ -296,7 +300,7 @@ final class Shot {
         int[] before = last, now = new int[w * h];
         readable(p.deep).getPixels(now, 0, w, 0, 0, w, h);
         if (black(now, w)) return null;
-        last = now;
+        made = now;
         if (before != null) p.moved = moved(before, now);
         return p;
     }

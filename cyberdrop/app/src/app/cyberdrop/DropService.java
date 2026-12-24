@@ -616,7 +616,7 @@ public final class DropService extends AccessibilityService implements PanelView
             trial.picture(p);
             return;
         }
-        if (p.moved >= 0 && panel.picture() != null) {      // without one this is its first, whatever was before: that one may have been thrown away, or belonged to the panel before the phone was turned
+        if (p.moved >= 0 && panel.picture() != null) {      // without one this is its first, whatever was before: that one belonged to the panel before the phone was turned
             if (p.moved < Shot.STILL) return;       // nothing moves behind the panel: no need to look again
             panel.restless();
             if (route == Glass.LIVE) return;        // the phone's own blur follows by itself
