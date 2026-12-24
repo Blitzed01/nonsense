@@ -13,7 +13,10 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
+import android.graphics.drawable.LayerDrawable;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.text.SpannableStringBuilder;
@@ -347,7 +350,7 @@ class NoteCard extends ViewGroup {
 
     /** The same for icons that an app paints in one colour, on glass, where a grey made for a white card all but vanishes over a white app. A picture in its own colours stays as it is. */
     private static void icons(View v) {
-        if (v.getBackground() != null) return;
+        if (shows(v.getBackground())) return;
         if (v instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) icons(((ViewGroup) v).getChildAt(i));
         } else if (v instanceof ImageView) {
@@ -360,6 +363,18 @@ class NoteCard extends ViewGroup {
             int c = painted(0xFF000000, f);
             if (c == painted(0xFFFFFFFF, f) && c >>> 24 > 0x40 && Contrast.ratio(c | 0xFF000000, Look.under) < 3) i.setColorFilter(Contrast.readable(c, Look.under, 3));      // fainter than that it is meant to be faint
         }
+    }
+
+    /** Whether a background is to be seen while nobody touches it: the ripple of a button is not. */
+    private static boolean shows(Drawable d) {
+        if (d == null) return false;
+        if (d.getCurrent() != d) return shows(d.getCurrent());          // one of several, for the state it is in
+        if (d instanceof ColorDrawable) return d.getAlpha() > 0;
+        if (d instanceof DrawableWrapper) return shows(((DrawableWrapper) d).getDrawable());
+        if (!(d instanceof LayerDrawable)) return true;
+        LayerDrawable l = (LayerDrawable) d;
+        for (int i = 0; i < l.getNumberOfLayers(); i++) if (l.getId(i) != android.R.id.mask && shows(l.getDrawable(i))) return true;
+        return false;
     }
 
     /** What the filter makes of a colour. The same of black and of white: then its own is all there is to see. */
