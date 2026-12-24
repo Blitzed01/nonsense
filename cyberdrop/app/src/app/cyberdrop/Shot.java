@@ -192,7 +192,10 @@ final class Shot {
                     // not each of them: there is one for every pull, and one a second while something moves behind the panel
                     if (!told || t2 - t0 > SLOW) Trail.add("picture after " + (t1 - t0) + " + " + (t2 - t1) + " ms");
                     told = true;
-                    main.post(() -> { if (mine == turn) got.accept(q); });
+                    main.post(() -> {
+                        if (mine == turn) got.accept(q);
+                        else work.post(() -> last = null);      // nobody has seen it: the next one is not to be measured against it, or it would count as nothing new
+                    });
                 }
 
                 @Override public void onFailure(int code) {
