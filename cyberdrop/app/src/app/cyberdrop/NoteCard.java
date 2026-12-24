@@ -30,6 +30,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.RelativeLayout;
 import android.widget.RemoteViews;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -352,6 +353,7 @@ class NoteCard extends ViewGroup {
     private static void icons(View v) {
         if (shows(v.getBackground())) return;
         if (v instanceof ViewGroup) {
+            if (grounded((ViewGroup) v)) return;
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) icons(((ViewGroup) v).getChildAt(i));
         } else if (v instanceof ImageView) {
             ImageView i = (ImageView) v;
@@ -374,6 +376,20 @@ class NoteCard extends ViewGroup {
         if (!(d instanceof LayerDrawable)) return true;
         LayerDrawable l = (LayerDrawable) d;
         for (int i = 0; i < l.getNumberOfLayers(); i++) if (l.getId(i) != android.R.id.mask && shows(l.getDrawable(i))) return true;
+        return false;
+    }
+
+    /** Whether the first one in it is the ground for the others: what lies on that stands out from it, as from a background, and not from the glass. */
+    private static boolean grounded(ViewGroup g) {
+        boolean ground = false;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View v = g.getChildAt(i);
+            if (v.getVisibility() != VISIBLE) continue;
+            if (ground) return true;
+            ground = (shows(v.getBackground()) || v instanceof ImageView && ((ImageView) v).getDrawable() != null)
+                    && (g instanceof FrameLayout || g instanceof RelativeLayout && v.getLayoutParams().width == ViewGroup.LayoutParams.MATCH_PARENT);
+            if (!ground) return false;
+        }
         return false;
     }
 
