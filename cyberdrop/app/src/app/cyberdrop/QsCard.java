@@ -90,6 +90,9 @@ final class QsCard extends ViewGroup {
     /** A tile's look is changing. */
     void moved() { host.moved(); }
 
+    /** How strong the shadows of the tiles may be: a bigger size brings the six of the top row closer together, at 115 % nearly side by side. 1 at 100 %, and for the whole grid. */
+    float shade() { return U.lerp(U.clamp01((quickPitch(getWidth()) - U.dp(TileView.DISC)) / U.dp(11.8f)), 1, U.clamp01(full)); }
+
     /** The tiles as they stand right now, for the glass. x, y: where this card is. */
     void discs(Canvas c, float x, float y, Disc d) {
         c.save();
@@ -186,6 +189,7 @@ final class QsCard extends ViewGroup {
 
     private static int exactly(int v) { return MeasureSpec.makeMeasureSpec(Math.max(0, v), MeasureSpec.EXACTLY); }
     private float pitch(int width) { return (width - 2 * U.dp(GRID_X)) / (columns - 1); }
+    private static float quickPitch(int width) { return (width - 2 * U.dp(QUICK_X)) / (QUICK - 1); }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         for (int i = 0; i < getChildCount(); i++) {
@@ -226,7 +230,7 @@ final class QsCard extends ViewGroup {
         centre(edit, gearX - U.dp(42), h - U.dp(FOOT_UP));
         fade(edit, late);
 
-        float quickPitch = (w - 2 * U.dp(QUICK_X)) / (QUICK - 1), pitch = pitch(w), half = U.dp(TileView.DISC / 2);
+        float quickPitch = quickPitch(w), pitch = pitch(w), half = U.dp(TileView.DISC / 2);
         int per = perPage();
         for (int i = 0; i < tiles.size(); i++) {
             TileView v = tiles.get(i);

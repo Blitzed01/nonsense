@@ -131,6 +131,8 @@ final class Glass {
     // the tile that is drawn next: how much of a finger is on it and where, what that adds to the light around it and in it, and whether it throws a shadow
     private float held, heldX, heldY, neon, lift;
     private boolean shaded = true;
+    /** How strong the shadows of the tiles are: less where they stand so close that each would darken the one beside it. */
+    float near = 1;
     // what the shaders get, made once: nothing new in a frame
     private final float[] cut = new float[16], lens = new float[56], film = new float[16], fade = new float[12];
 
@@ -562,7 +564,7 @@ final class Glass {
             return;
         }
         // Whole pixels, so that the parts meet without a seam. A card is computed in full only along its edge; its middle is nothing but colour
-        float shade = shaded ? k.shade : 0, swell = k.lively ? born : 1, bright = k.lively ? run : -1;
+        float shade = !shaded ? 0 : k == DISC || k == LIT ? near * k.shade : k.shade, swell = k.lively ? born : 1, bright = k.lively ? run : -1;
         int out = k.shade > 0 ? (int) Math.ceil(px(AROUND)) : 1, low = k.shade > 0 ? (int) Math.ceil(px(BELOW)) : 1, x0 = (int) Math.floor(l) - out, y0 = (int) Math.floor(t) - out, x1 = (int) Math.ceil(r) + out, y1 = (int) Math.ceil(b) + low;
         int d = (int) Math.ceil(px(Math.max(FRAME * swell, bright < 0 ? 0 : BRIGHT))), l1 = (int) Math.floor(l) + d, t1 = (int) Math.floor(t) + d, r1 = (int) Math.ceil(r) - d, b1 = (int) Math.ceil(b) - d;
         boolean one = k == DISC || k == LIT || l1 >= r1 || t1 >= b1, there = live && !one && a >= 1;       // there: its middle simply takes the place of what is below, the hole is needed only around that

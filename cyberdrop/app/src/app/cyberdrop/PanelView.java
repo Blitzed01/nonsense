@@ -420,6 +420,7 @@ final class PanelView extends ViewGroup {
             list.leaving(boxes);
             list.boxes(boxes);
         }
+        glass.near = card.shade();
         if (see > 0) card.discs(c, x, y, discs);
         if (alone > 0) glass.card(c, Glass.ROW, x, mirror.getTranslationY(), x + mirror.getWidth(), mirror.getTranslationY() + mirror.getHeight(), U.dp(8), 0, alone);
         paper = null;
