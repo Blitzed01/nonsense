@@ -1,12 +1,16 @@
 package app.cyberdrop;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -22,6 +26,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.RemoteViews;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -317,6 +322,7 @@ class NoteCard extends ViewGroup {
         try {
             View v = r.apply(host.remoteContext(), f);
             lighten(v, glass ? 4.5f : 3, glass ? 4.5f : 7);
+            if (glass) icons(v);
             f.addView(v);
             remote = f;
             shown = r;
@@ -337,6 +343,32 @@ class NoteCard extends ViewGroup {
         } else if (v instanceof ViewGroup) {
             for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) lighten(((ViewGroup) v).getChildAt(i), least, so);
         }
+    }
+
+    /** The same for icons that an app paints in one colour, on glass, where a grey made for a white card all but vanishes over a white app. A picture in its own colours stays as it is. */
+    private static void icons(View v) {
+        if (v.getBackground() != null) return;
+        if (v instanceof ViewGroup) {
+            for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) icons(((ViewGroup) v).getChildAt(i));
+        } else if (v instanceof ImageView) {
+            ImageView i = (ImageView) v;
+            ColorFilter f = i.getColorFilter();
+            ColorStateList t = i.getImageTintList();
+            PorterDuff.Mode m = i.getImageTintMode();
+            if (f == null && t != null) f = new PorterDuffColorFilter(t.getColorForState(i.getDrawableState(), t.getDefaultColor()), m == null ? PorterDuff.Mode.SRC_IN : m);
+            if (f == null) return;
+            int c = painted(0xFF000000, f);
+            if (c == painted(0xFFFFFFFF, f) && c >>> 24 > 0x40 && Contrast.ratio(c | 0xFF000000, Look.under) < 3) i.setColorFilter(Contrast.readable(c, Look.under, 3));      // fainter than that it is meant to be faint
+        }
+    }
+
+    /** What the filter makes of a colour. The same of black and of white: then its own is all there is to see. */
+    private static int painted(int c, ColorFilter f) {
+        Paint p = Look.fill(c);
+        p.setColorFilter(f);
+        Bitmap b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        new Canvas(b).drawPaint(p);
+        return b.getPixel(0, 0);
     }
 
     /** Holds another app's layout. Whatever goes wrong in there ends here. */
