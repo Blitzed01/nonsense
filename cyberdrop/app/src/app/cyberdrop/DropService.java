@@ -869,6 +869,7 @@ public final class DropService extends AccessibilityService implements PanelView
         // only now is the app to be seen behind it: a new picture without the panel in it, or else none
         shot.drop();
         if (Prefs.skips(this)) shot.take(panel); else panel.setPicture(null);
+        follow(500);            // not before: it would throw this one away and ask again
     }
     @Override public void locked() {
         if (!up) return;
