@@ -416,7 +416,10 @@ final class PanelView extends ViewGroup {
         float x = card.getLeft(), y = card.getTranslationY();
         paper = c;
         if (see > 0) glass.card(c, Glass.CARD, x, y, x + card.getWidth(), y + card.height(), U.f(QsCard.RADIUS), Look.CYAN, see);
-        if (list.getAlpha() > 0) list.boxes(boxes);
+        if (list.getAlpha() > 0) {
+            list.leaving(boxes);
+            list.boxes(boxes);
+        }
         if (see > 0) card.discs(c, x, y, discs);
         if (alone > 0) glass.card(c, Glass.ROW, x, mirror.getTranslationY(), x + mirror.getWidth(), mirror.getTranslationY() + mirror.getHeight(), U.dp(8), 0, alone);
         paper = null;

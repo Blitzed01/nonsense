@@ -105,7 +105,7 @@ final class NoteList extends ViewGroup {
         else if (v instanceof Title) ((Title) v).setGlass(glass);
     }
 
-    /** Every box as it stands right now, for the glass. */
+    /** Every box as it stands right now, for the glass, from the top down. */
     void boxes(Box to) {
         asking = to;
         sections(answer);
@@ -113,18 +113,41 @@ final class NoteList extends ViewGroup {
         asking = null;
     }
 
+    /** The boxes of sections that have just lost their last row: they go as their titles do, not at once. To be drawn first, the others glide over them. */
+    void leaving(Box to) {
+        if (gone.isEmpty()) return;
+        asking = to;
+        float edge = U.f(QsCard.LINE);
+        for (int i = 0, j; i < gone.size(); i = j) {
+            int section = gone.get(i).section;
+            float t = gone.get(i).y, b = t;
+            for (j = i; j < gone.size() && gone.get(j).section == section; j++) {
+                t = Math.min(t, gone.get(j).y);
+                b = Math.max(b, gone.get(j).y + gone.get(j).h);
+            }
+            boolean stays = false;
+            for (Row r : rows) stays |= r.section == section;
+            if (stays) continue;
+            box.set(0, t - edge, getWidth(), b + edge);
+            tell(gone, box, i, j - 1);
+        }
+        asking = null;
+    }
+
     private Box asking;
     private final Each answer = this::answer;       // made once: this runs in every frame
 
-    private void answer(RectF b, int from, int last) {
+    private void answer(RectF b, int from, int last) { tell(rows, b, from, last); }
+
+    private void tell(List<Row> of, RectF b, int from, int last) {
         float a = 0;
-        for (int i = from; i <= last; i++) a = Math.max(a, rows.get(i).alpha);
-        if (!(rows.get(from).view instanceof MediaCard)) {
+        for (int i = from; i <= last; i++) a = Math.max(a, of.get(i).alpha);
+        if (!(of.get(from).view instanceof MediaCard)) {
             asking.at(b, a, false, 0, 0, b.top, b.bottom);
             return;
         }
         for (int i = from; i <= last; i++) {
-            Row r = rows.get(i);
+            Row r = of.get(i);
             int cover = ((MediaCard) r.view).film();
             asking.at(b, a, false, cover, cover == 0 ? 0 : r.alpha * fadeOf(r), i == from ? b.top : r.y - U.dp(DIVIDER), i == last ? b.bottom : r.y + r.h);
         }
