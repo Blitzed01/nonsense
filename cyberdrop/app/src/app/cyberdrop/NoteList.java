@@ -437,6 +437,12 @@ final class NoteList extends ViewGroup {
             clip.addRoundRect(b, round, round, Path.Direction.CW);
             c.save();
             c.clipPath(clip);
+            // on glass a later box hides nothing: while they glide, what lies below it is left out
+            for (int k = to + 1, j; glass && part < 1 && k < rows.size(); k = j) {
+                float top = rows.get(k).y - 2 * o, end = top;
+                for (j = k; j < rows.size() && rows.get(j).section == rows.get(k).section; j++) end = rows.get(j).y + rows.get(j).h + 2 * o;
+                if (end > top) c.clipOutRect(0, top, getWidth(), end);
+            }
             for (int i = from; i <= to; i++) {
                 Row r = rows.get(i);
                 float above = r.y - U.dp(DIVIDER), end = r.y + r.h;
