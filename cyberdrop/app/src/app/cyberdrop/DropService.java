@@ -279,6 +279,7 @@ public final class DropService extends AccessibilityService implements PanelView
         if (!built()) return;
         signals.watch(false);
         if (open) {
+            clean = false;          // the picture from before went with the old panel
             if (route != Glass.LIVE) look();        // the phone may still be turning, with the old panel on the screen: the edges on live blur can wait for the picture that follow() asks for
             wakePanel();
             panel.showNow(whole);
@@ -464,7 +465,7 @@ public final class DropService extends AccessibilityService implements PanelView
                     }
                     // the phone gave the finger to its own dropdown: ours opens by itself, and theirs is sent away behind it
                     quiet = SystemClock.uptimeMillis() + 800;
-                    clean = shot != null && !shot.waits();
+                    judge();
                     panel.cover(true);
                     panel.show(Prefs.whole(getContext()));
                     covering = true;
@@ -838,11 +839,17 @@ public final class DropService extends AccessibilityService implements PanelView
 
     // ---- the phone's own dropdown
 
+    /**
+     * It is coming: is there a picture from before? A closed panel has none, and one that has still to be asked for will show it.
+     * Only the first word counts: once the phone has taken the finger, cover() follows, and by then the late picture has been asked for too.
+     */
+    private void judge() { if (!covering) clean = panel.getVisibility() == View.VISIBLE && shot != null && !shot.waits(); }
+
     @Override public void cover() {
         Trail.add("shade: theirs opens, ours takes over");
         quiet = SystemClock.uptimeMillis() + 800;
         boolean open = awake && panel.isOpen();
-        clean = shot != null && !shot.waits();
+        judge();
         if (!open) hold();              // an open panel has the focus already
         wakePanel();
         panel.cover(true);
