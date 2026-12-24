@@ -452,8 +452,16 @@ final class NoteList extends ViewGroup {
             if (!glass) c.drawRoundRect(b, rad, rad, line);
         });
         for (Row r : gone) {
+            float top = r.y, end = r.y + r.h;
+            // and one that goes is to be seen only where the others have not yet moved to
+            for (int k = 0; glass && k < rows.size(); k++) {
+                Row q = rows.get(k);
+                if (q.a0 < 1) continue;         // comes just now, perhaps in its place
+                if (q.y0 < r.y) top = Math.max(top, q.y + q.h);
+                else end = Math.min(end, q.y - U.dp(DIVIDER));
+            }
             c.save();
-            c.clipRect(0, r.y, getWidth(), r.y + r.h);
+            c.clipRect(0, top, getWidth(), Math.max(top, end));
             drawChild(c, r.view, time);
             c.restore();
         }
