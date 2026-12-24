@@ -330,7 +330,10 @@ public final class DropService extends AccessibilityService implements PanelView
         }
         main.post(() -> {
             if (!up) return;
-            watcher.popUp(pop != NONE);
+            if (watcher.popUp(pop != NONE)) {
+                popUpGone = panel.getVisibility() == View.VISIBLE;
+                follow(500);
+            }
             arrange(m, seen);
         });
     };
@@ -675,11 +678,19 @@ public final class DropService extends AccessibilityService implements PanelView
 
     @Override public void noBlur() { main.post(() -> { if (up) glass(); }); }
 
+    /** One of the phone's pop-ups has gone while the panel was open: the picture behind it may still show that one. */
+    private boolean popUpGone;
+
     /** Not while the panel itself still moves, and not while the phone's own dropdown lies below it. */
     private final Runnable fresh = () -> {
         if (!up || shot == null || panel.getVisibility() != View.VISIBLE) return;
-        if (awake && !covering && panel.openness() >= 1) shot.take(panel);
-        else follow(300);
+        if (awake && !covering && panel.openness() >= 1) {
+            if (popUpGone && route != Glass.LIVE) shot.drop();      // the new one counts then, however little it differs from the one before
+            popUpGone = false;
+            shot.take(panel);
+        } else {
+            follow(300);
+        }
     };
 
     /**

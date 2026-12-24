@@ -174,10 +174,12 @@ final class Watcher {
         host.rearranged();
     }
 
-    /** Is one of the phone's pop-ups on the screen? */
-    void popUp(boolean there) {
-        if (popped && !there) popUpAt = SystemClock.uptimeMillis();
+    /** Is one of the phone's pop-ups on the screen? True: there was one, and now it is gone. */
+    boolean popUp(boolean there) {
+        boolean gone = popped && !there;
+        if (gone) popUpAt = SystemClock.uptimeMillis();
         popped = there;
+        return gone;
     }
 
     /** The phone took the finger away from the strip: its shade will open any moment, or not at all. */
