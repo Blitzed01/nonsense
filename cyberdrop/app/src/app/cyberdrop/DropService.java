@@ -275,6 +275,7 @@ public final class DropService extends AccessibilityService implements PanelView
 
     private void rebuild() {
         boolean open = awake || panel.pulled(), whole = panel.isWhole();       // not one that is just closing
+        if (!open && shot != null && panel.getVisibility() == View.VISIBLE) shot.drop();        // a picture still on its way to that one would stay with the new one
         tearDown();
         if (!built()) return;
         signals.watch(false);
