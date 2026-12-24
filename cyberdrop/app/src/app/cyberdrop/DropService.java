@@ -531,7 +531,10 @@ public final class DropService extends AccessibilityService implements PanelView
         if (panel.getVisibility() == View.VISIBLE) return;
         drawn = false;
         PanelView p = panel;
-        p.getViewTreeObserver().registerFrameCommitCallback(() -> main.post(() -> { if (p == panel) drawn(); }));
+        p.getViewTreeObserver().registerFrameCommitCallback(() -> {
+            if (p == panel) main.removeCallbacks(blank);        // on a phone that was busy for so long it is due as well by now, and would come before the next line
+            main.post(() -> { if (p == panel) drawn(); });
+        });
         main.removeCallbacks(blank);
         main.postDelayed(blank, ever || route == Glass.FLAT ? 2000 : 4000);
         Signals.time(this, status);
