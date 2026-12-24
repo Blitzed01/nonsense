@@ -416,9 +416,12 @@ final class NoteList extends ViewGroup {
             c.clipPath(clip);
             for (int i = from; i <= to; i++) {
                 Row r = rows.get(i);
-                if (i > from) c.drawRect(0, r.y - U.dp(DIVIDER), getWidth(), r.y, between);
+                float above = r.y - U.dp(DIVIDER), end = r.y + r.h;
+                // on glass the rows have no back, so a later one hides nothing: while they glide, what comes in ends where that one still is
+                for (int k = i + 1; glass && part < 1 && k <= to; k++) end = Math.min(end, rows.get(k).y - U.dp(DIVIDER));
+                if (i > from && above < end) c.drawRect(0, above, getWidth(), r.y, between);
                 c.save();
-                c.clipRect(0, r.y, getWidth(), r.y + r.h);
+                c.clipRect(0, r.y, getWidth(), Math.max(r.y, end));
                 drawChild(c, r.view, time);
                 c.restore();
             }
