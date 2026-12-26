@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- what all extras share; the words of each one are in a file of its own, strings_NAME.xml -->
+    <string name="extras">Extras</string>
+    <string name="extras_more">More of the phone in the same look. Each one has its own switch, and all of them can be undone with one button.</string>
+    <string name="extras_open">Open</string>
+    <string name="extras_label">Cyber Dropdown extras</string>
+    <string name="extras_about">Shows the extras you switched on in Cyber Dropdown, for example the volume bar. It looks at which app is in front, and now and then at how bright the screen is behind its glass; that picture is thrown away at once. While the volume bar is on, the phone also passes it the keys you press. It uses only the volume keys and stores nothing.</string>
+    <string name="x_all">Switch all on</string>
+    <string name="x_on">On</string>
+    <string name="x_broken">Switched off after two errors</string>
+    <!-- the phone shows two lines of such a note and cuts the rest: the two pages say in full what is still to do -->
+    <string name="x_broken_note">%s: off after two errors.\nPlease open Cyber Dropdown, one thing is still to do.</string>
+    <string name="x_again">Switch on again</string>
+    <string name="x_shizuku">Waiting for Shizuku</string>
+    <string name="x_starting">Starting\u2026</string>
+    <string name="x_late">The phone has not started it yet. Restarting the phone helps.</string>
+    <string name="x_out">Switched off in the phone\'s accessibility settings</string>
+    <string name="x_hand">Waiting for you: switch on \u201cCyber Dropdown extras\u201d in the phone\'s accessibility settings</string>
+    <string name="x_above">Waiting for you, see above</string>
+    <string name="x_settings">Open these settings</string>
+    <string name="x_dropdown">Waiting for the dropdown to be switched on</string>
+    <!-- undoing all of it -->
+    <string name="undo">Undo everything</string>
+    <string name="undo_more">Switches all extras off and puts back what they changed on the phone. What you chose here is kept, except the original charging pictures.</string>
+    <string name="undo_sure">Switch off all extras and put everything back?</string>
+    <string name="undo_no">Cancel</string>
+    <string name="undo_done">Done. Nothing of the extras is left on the phone.</string>
+    <string name="undo_part">Not everything could be undone:</string>
+    <string name="undo_rights">The right to appear on top. Start Shizuku and try again, or take it away in the phone\'s settings.</string>
+    <string name="undo_entry">The entry \u201cCyber Dropdown extras\u201d. Switch it off in the phone\'s accessibility settings.</string>
+    <!-- choosing apps -->
+    <string name="apps_tap">Tap to choose.</string>
+    <string name="apps_none">None</string>
+    <string name="apps_loading">Loading\u2026</string>
+</resources>

@@ -73,7 +73,7 @@ final class Note implements Cloneable {
 
     boolean dismissable() {
         if (!isGroup()) return clearable;
-        for (Note n : children) if (n.clearable) return true;
+        for (int i = 0; i < children.size(); i++) if (children.get(i).clearable) return true;
         return false;
     }
 

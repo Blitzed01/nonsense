@@ -52,7 +52,7 @@ import java.util.Set;
  * The centre of the app: a clear strip over the status bar catches the swipe, a window above everything shows the panel, and
  * what the panel asks for is done here. An accessibility service, because only such a service may lie above the status bar.
  */
-public final class DropService extends AccessibilityService implements PanelView.Host, Watcher.Host, NoteService.Reader, Signals.Host {
+public final class DropService extends AccessibilityService implements Looks.Shows, PanelView.Host, Watcher.Host, NoteService.Reader, Signals.Host {
     /** The service while it runs. Main thread only. */
     static DropService running;
 
@@ -116,6 +116,7 @@ public final class DropService extends AccessibilityService implements PanelView
         light = new Light(this, work);
         tiles = Tiles.all(signals);
         watcher = new Watcher(this, this);
+        Shot.asked = 0;                                 // the phone counts anew for each connection
         parts();
         if (!built()) return;
         watcher.start();
@@ -124,8 +125,13 @@ public final class DropService extends AccessibilityService implements PanelView
         work.post(signals::start);
         refresh(0);
         NoteService.reader = this;
-        if (NoteService.running != null) notes(NoteService.running.list());
+        if (NoteService.running != null) {
+            notes(NoteService.running.list());
+            NoteService.running.ringing();
+        }
         Shell.wake();
+        Extras.host(this);
+        Looks.add(this);
     }
 
     @Override public boolean onUnbind(Intent i) {
@@ -144,6 +150,8 @@ public final class DropService extends AccessibilityService implements PanelView
         up = false;
         Trail.add("service: off");
         if (running == this) running = null;
+        Extras.host(null);
+        Looks.remove(this);
         if (NoteService.reader == this) NoteService.reader = null;
         watcher.stop();
         signals.stop();
@@ -265,6 +273,7 @@ public final class DropService extends AccessibilityService implements PanelView
         panel = null;
         pane = null;
         strip = null;
+        Extras.dropdown(this, false);
     }
 
     private void remove(View v) {
@@ -275,14 +284,17 @@ public final class DropService extends AccessibilityService implements PanelView
 
     private void rebuild() {
         boolean open = awake || panel.pulled(), whole = panel.isWhole();       // not one that is just closing
+        float risen = panel.risen();
         if (!open && shot != null && panel.getVisibility() == View.VISIBLE) shot.drop();        // a picture still on its way to that one would stay with the new one
         tearDown();
         if (!built()) return;
         signals.watch(false);
+        once = open;
         if (open) {
             clean = false;          // the picture from before went with the old panel
             if (route != Glass.LIVE) look();        // the phone may still be turning, with the old panel on the screen: the edges on live blur can wait for the picture that follow() asks for
             wakePanel();
+            panel.rise(risen);
             panel.showNow(whole);
         }
     }
@@ -315,6 +327,7 @@ public final class DropService extends AccessibilityService implements PanelView
         work.post(measure);
     }
 
+    private int missed;             // looks in a row that came to nothing
     private final Runnable measure = () -> {
         WindowMetrics m;
         boolean seen;
@@ -326,8 +339,12 @@ public final class DropService extends AccessibilityService implements PanelView
             // a bar that was swiped in over a full-screen app counts as hidden, but it is on the list of windows
             seen = (i.isVisible(WindowInsets.Type.statusBars()) || barListed(bar(i))) && pop != SMALL;
         } catch (RuntimeException e) {
+            // the phone was just changing its windows: what this look was for, such as a pop-up that has gone, may come with no other word
+            missed = (missed + 1) % 3;
+            if (missed > 0) work.postDelayed(this.measure, 150);
             return;
         }
+        missed = 0;
         main.post(() -> {
             if (!up) return;
             if (watcher.popUp(pop != NONE)) {
@@ -533,6 +550,7 @@ public final class DropService extends AccessibilityService implements PanelView
 
     private void wakePanel() {
         if (panel.getVisibility() == View.VISIBLE) return;
+        Extras.dropdown(this, true);
         drawn = false;
         PanelView p = panel;
         p.getViewTreeObserver().registerFrameCommitCallback(() -> {
@@ -623,7 +641,10 @@ public final class DropService extends AccessibilityService implements PanelView
         if (p.moved >= 0 && panel.picture() != null) {      // without one this is its first, whatever was before: that one belonged to the panel before the phone was turned
             if (p.moved < Shot.STILL) return;       // nothing moves behind the panel: no need to look again
             panel.restless();
-            if (route == Glass.LIVE) return;        // the phone's own blur follows by itself
+            if (route == Glass.LIVE) {              // the phone's own blur follows by itself, but not the colours that have to be readable over it
+                if (panel.lit(p)) follow(2000);
+                return;
+            }
             follow(1000);
         } else if (panel.openness() >= 1) {
             follow(500);                            // it came late: whether something moves is still to be seen
@@ -638,28 +659,45 @@ public final class DropService extends AccessibilityService implements PanelView
         @Override public void onChange(boolean self) { decide(); }
     };
 
-    private void decide() {
-        if (!up) return;
-        int was = Look.under;
+    /** Something says anew how the glass is made. */
+    void decide() {
+        if (!up || panel == null) return;
+        parts();
         glass();
-        if (Look.under != was) soon();          // names and icons of other apps have colours that could be read on the ground there was
     }
 
+    // ---- the look: the panel takes over colours and numbers by itself
+
+    @Override public void skin(Skin s) {}
+
+    /** The finger is up: only now is it worth deciding anew how the glass is made, starting what that needs, or ending it. */
+    @Override public void kept(Skin s) { if (up && panel != null && s.differs(worn, Skin.BLUR, Skin.SEE)) decide(); }
+
+    /** The look the last decision was made with. */
+    private Skin worn = Looks.now();
+
     /** Makes the panel anew, but never under a finger and never while it is open. */
-    private void soon() {
-        if (panel.getVisibility() == View.VISIBLE || strip.down) stale = true;
+    void soon() {
+        if (up && (panel.getVisibility() == View.VISIBLE || strip.down)) stale = true;
         else renew();
     }
 
     private boolean stale;
 
+    /** The page of the look is gone. While the phone lies on its side that has worked with another scale than the panel has. */
+    void fit() {
+        if (!up) return;
+        float k = U.k;
+        U.fit(screen.width(), screen.height(), Prefs.size(this));
+        if (U.k != k) soon();
+    }
+
     /** Decides anew how the glass is made: when the panel is built, and when power saving, the theme or the transparency setting changes. */
     private void glass() {
         seen = Proof.UNKNOWN;
+        worn = Looks.now();
         route = shot == null ? Glass.FLAT : Glass.route(this, shot.able());
-        panel.setDim(Prefs.dim(this, route != Glass.FLAT) / 100f);
-        panel.setGlass(route, Math.round(Prefs.soft(this) * Math.min(screen.width(), screen.height()) / 1440f), Prefs.pour(this));
-        Look.under = panel.lightest();
+        Glass.wear(panel, route, true);
         if (shot == null) {
             way = R.string.glass_off;
             return;
@@ -667,7 +705,7 @@ public final class DropService extends AccessibilityService implements PanelView
         String off = SemBlur.off(this);
         way = route == Glass.LIVE ? R.string.glass_live : route == Glass.FLAT ? SemBlur.REDUCED.equals(off) ? R.string.glass_reduced : R.string.glass_blind
                 : route == Glass.CARDS ? R.string.glass_cards : SemBlur.SAVER.equals(off) ? R.string.glass_saver : SemBlur.THEMED.equals(off) ? R.string.glass_themed : SemBlur.UNSEEN.equals(off) ? R.string.glass_unseen : SemBlur.MISSING.equals(off) ? R.string.glass_missing : SemBlur.NOTHING.equals(off) ? R.string.glass_nothing
-                : SemBlur.FROZE.equals(off) ? R.string.glass_frozen : R.string.glass_picture;
+                : SemBlur.FROZE.equals(off) ? R.string.glass_frozen : off == null && Prefs.glass(this) == 0 ? Prefs.ground(this) == 1 ? R.string.glass_follows : R.string.glass_still : R.string.glass_picture;
         Trail.state("glass", new String[] {"flat", "live", "picture", "picture in the cards"}[route] + ", live blur " + (off == null ? "possible" : off) + ", pictures " + shot.able());
     }
 
@@ -680,13 +718,18 @@ public final class DropService extends AccessibilityService implements PanelView
 
     /** One of the phone's pop-ups has gone while the panel was open: the picture behind it may still show that one. */
     private boolean popUpGone;
+    /**
+     * One look is due even where nothing is followed (the phone saves power, or the background has to stand still): the panel was made anew while it was open, or the phone's
+     * own dropdown lay below it. The picture from then may show the old panel or that dropdown, or be missing.
+     */
+    private boolean once;
 
     /** Not while the panel itself still moves, and not while the phone's own dropdown lies below it. */
     private final Runnable fresh = () -> {
         if (!up || shot == null || panel.getVisibility() != View.VISIBLE) return;
         if (awake && !covering && panel.openness() >= 1) {
             if (popUpGone && route != Glass.LIVE) shot.drop();      // the new one counts then, however little it differs from the one before
-            popUpGone = false;
+            popUpGone = once = false;
             shot.take(panel);
         } else {
             follow(300);
@@ -695,16 +738,22 @@ public final class DropService extends AccessibilityService implements PanelView
 
     /**
      * Does something move behind the panel? A look half a second after it is there. Where a picture stands for the background,
-     * a newer one takes its place once a second as long as something moves; the phone's own blur needs only this one look, for the edges.
+     * a newer one takes its place once a second as long as something moves. The phone's own blur needs only this one look, for the edges, unless the look in use has a colour
+     * that depends on how bright it is behind it: then one every two seconds, as long as something moves.
      */
     private void follow(int ms) {
         main.removeCallbacks(fresh);
         if (route == Glass.LIVE && pane != null) return;        // blur in a window of its own is not left out of the picture: it would look as if something had moved
-        if (route != Glass.FLAT && Prefs.moves(this) && Prefs.skips(this) && !SemBlur.saving(this)) main.postDelayed(fresh, ms);
+        if (looks() && Prefs.skips(this) && (once || follows())) main.postDelayed(fresh, ms);
     }
 
+    private boolean follows() { return Prefs.ground(this) > 0 && !SemBlur.saving(this); }
+
     /** A picture of what lies below, before anything of the panel is drawn. */
-    private void look() { if (route != Glass.FLAT && panel.getVisibility() != View.VISIBLE) shot.take(panel); }
+    private void look() { if (looks() && panel.getVisibility() != View.VISIBLE) shot.take(panel); }
+
+    /** Pictures are of use. Over the live blur not when nothing shows through the cards, unless it still has to be found out whether that blur is there. */
+    private boolean looks() { return route != Glass.FLAT && (route != Glass.LIVE || panel.skin().see(Skin.TILE) > 0 || Proof.known(this) == Proof.UNKNOWN); }
 
     /** What the last look said. It counts only when the next opening says the same: the app behind may have changed in between. */
     private int seen;
@@ -753,6 +802,7 @@ public final class DropService extends AccessibilityService implements PanelView
         trial = null;
         if (!checking) return;
         checking = false;
+        Extras.changed();               // what it found out about the strip goes to the extras' process by StripOptions.more()
         if (shot != null && panel.getVisibility() != View.VISIBLE) shot.drop();         // nobody waits for the check's pictures any more. An open panel does wait for its own
         able();
         soon();
@@ -819,7 +869,7 @@ public final class DropService extends AccessibilityService implements PanelView
     }
 
     @Override public void closed() {
-        awake = covering = false;
+        awake = covering = once = false;
         if (shot != null) shot.drop();
         able();
         main.removeCallbacks(fresh);
@@ -834,6 +884,7 @@ public final class DropService extends AccessibilityService implements PanelView
         main.removeCallbacks(second);
         watcher.look();
         rearranged();
+        Extras.dropdown(this, false);
         if (stale) main.post(() -> { if (stale && panel.getVisibility() != View.VISIBLE && !strip.down) renew(); });
     }
 
@@ -877,7 +928,13 @@ public final class DropService extends AccessibilityService implements PanelView
         if (!up) return;
         covering = false;
         panel.cover(false);
-        if (clean || route == Glass.FLAT || !panel.isOpen()) return;
+        if (route == Glass.FLAT || !panel.isOpen()) return;
+        if (clean) {
+            if (follows()) return;
+            once = true;        // it was asked for before, but perhaps only just
+            follow(500);
+            return;
+        }
         // only now is the app to be seen behind it: a new picture without the panel in it, or else none
         shot.drop();
         if (Prefs.skips(this)) shot.take(panel); else panel.setPicture(null);
@@ -909,6 +966,7 @@ public final class DropService extends AccessibilityService implements PanelView
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (!up || getPackageName().contentEquals(String.valueOf(e.getPackageName()))) return;
         watcher.onEvent(e);
+        Extras.event(e);
         // the power menu lies below this panel, and below the boxes of the check
         if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getContentChangeTypes() != 0 || !String.valueOf(e.getClassName()).toLowerCase(java.util.Locale.ROOT).contains("globalactions")) return;
         if (trial != null) trial.interrupt();
@@ -1137,12 +1195,36 @@ public final class DropService extends AccessibilityService implements PanelView
     @Override public void edit() { go(new Intent(this, EditActivity.class)); }
     @Override public void manage() { go("android.settings.ALL_APPS_NOTIFICATION_SETTINGS", "android.settings.NOTIFICATION_SETTINGS"); }
 
-    static Bundle options() { return ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(Build.VERSION.SDK_INT >= 36 ? 3 : ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle(); }
+    static Bundle options() { return may(ActivityOptions.makeBasic()); }
 
-    private boolean fire(PendingIntent p) {
+    private static Bundle may(ActivityOptions o) { return o.setPendingIntentBackgroundActivityStartMode(Build.VERSION.SDK_INT >= 36 ? 3 : ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle(); }
+
+    /** The app opens out of what was tapped, as far as that can be seen, if the phone does such a thing for an app; or null. */
+    private Bundle out(View from) {
+        Rect r = new Rect();
+        if (from == null || !from.isAttachedToWindow() || Feel.calm(this) || !from.getLocalVisibleRect(r) || r.isEmpty()) return null;
+        try {
+            return may(ActivityOptions.makeClipRevealAnimation(from, r.left, r.top, r.width(), r.height()));
+        } catch (RuntimeException | LinkageError e) {
+            Trail.add("open out of a message: " + e);
+            return null;
+        }
+    }
+
+    private boolean fire(PendingIntent p) { return fire(p, null); }
+
+    private boolean fire(PendingIntent p, View from) {
         if (p == null) return false;
         try {
-            p.send(this, 0, null, null, null, null, options());
+            Bundle o = p.isActivity() ? out(from) : null;
+            boolean sent = false;
+            if (o != null) try {
+                p.send(this, 0, null, null, null, null, o);
+                sent = true;
+            } catch (RuntimeException e) {                  // the app has to open, however it looks
+                Trail.add("open out of a message: refused, " + e);
+            }
+            if (!sent) p.send(this, 0, null, null, null, null, options());
             if (p.isActivity()) hide();
             return true;
         } catch (PendingIntent.CanceledException e) {       // its app was stopped or updated
@@ -1153,7 +1235,7 @@ public final class DropService extends AccessibilityService implements PanelView
     @Override public void open(Note n, View from) {
         PendingIntent p = n.open;
         if (p == null && n.media != null) p = new MediaController(this, n.media).getSessionActivity();
-        if (!fire(p)) return;
+        if (!fire(p, from)) return;
         hide();             // also when the tap goes to a service first that opens the page
         if (n.autoCancel && NoteService.running != null) NoteService.running.dismiss(List.of(n));
     }

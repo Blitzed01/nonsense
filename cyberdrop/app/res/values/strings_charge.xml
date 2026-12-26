@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="charge_name">Charging animation</string>
+    <string name="charge_text">The Cyberpunk picture when you plug in the phone, also on the lock screen. A tap ends it.</string>
+    <string name="charge_dark">Also when the screen is off</string>
+    <string name="charge_dark_more">Switches the screen on for it. After that the phone switches it off as usual.</string>
+    <string name="charge_stay">Stays for %d s</string>
+    <string name="charge_show">Show it now</string>
+    <!-- the pictures of the original -->
+    <string name="charge_film">Original animation</string>
+    <string name="charge_film_more">Plays the original 8T pictures instead of the drawn one. They are in OPSystemUIOemOverlay.apk, a file of its system. The file is only read, not installed.</string>
+    <string name="charge_film_pick">Choose OPSystemUIOemOverlay.apk</string>
+    <string name="charge_film_reads">Reading: %1$d of %2$d pictures</string>
+    <string name="charge_film_stop">Cancel</string>
+    <string name="charge_film_in">The original pictures are in. They are kept until you tap \u201cForget the pictures\u201d or \u201cUndo everything\u201d.</string>
+    <string name="charge_film_forget">Forget the pictures</string>
+    <string name="charge_film_wrong">This file does not have the pictures.</string>
+    <string name="charge_film_part">This file has only %1$d of %2$d pictures.</string>
+    <string name="charge_film_large">This file is too large.</string>
+    <string name="charge_film_much">The pictures of this file need too much room on the phone.</string>
+    <string name="charge_film_room">Not enough free space on the phone.</string>
+    <string name="charge_film_bad">The file could not be read.</string>
+    <!-- the page puts "On, " in front of these three -->
+    <string name="charge_stayed">but last time the phone did not switch the screen on. \u201cTurn screen on\u201d may have to be allowed for this app: phone settings, Apps, the three dots, Special access.</string>
+    <string name="charge_film_on">with the original pictures</string>
+    <string name="charge_film_calm">with the drawn picture, because animations are off on this phone</string>
+    <!-- in the picture -->
+    <string name="charge_connect" translatable="false">CONNECT ON 283.284.284</string>
+    <string name="charge_link" translatable="false">PERSONAL LINK CONNECTED</string>
+    <string name="charge_recording" translatable="false">RECORDING</string>
+    <string name="charge_minutes" translatable="false">DT MINS</string>
+    <string name="charge_charging">CHARGING</string>
+    <string name="charge_charged">CHARGED</string>
+    <string name="charge_warp" translatable="false">WARP CHARGE</string>
+</resources>

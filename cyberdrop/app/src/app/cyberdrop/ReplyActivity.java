@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -42,10 +41,12 @@ public final class ReplyActivity extends Activity {
         all.setOnClickListener(v -> finish());
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(Ui.box(this, Look.PANEL, Look.CYAN));
+        Skin s = Looks.now();                   // like the panel it lies over apps, so it goes with the look; solid, because nothing here can blur what is below
+        int icons = s.solid(Skin.ICON, Skin.CARD);
+        card.setBackground(Ui.box(this, s));
         card.setClickable(true);
         card.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 10));
-        TextView who = Ui.text(this, n.app + " \u2022 " + n.title, 13, Look.CYAN, false), said = Ui.text(this, n.text, 14, Look.STATUS, false);
+        TextView who = Ui.text(this, n.app + " \u2022 " + n.title, 13, icons, false), said = Ui.text(this, n.text, 14, s.soft, false);
         who.setMaxLines(1);
         said.setMaxLines(4);
         card.addView(who);
@@ -56,19 +57,19 @@ public final class ReplyActivity extends Activity {
             for (CharSequence c : ready) {
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 p.rightMargin = Ui.dp(this, 8);
-                row.addView(Ui.button(this, c, false, () -> send(c, RemoteInput.SOURCE_CHOICE)), p);
+                row.addView(Ui.button(this, s, c, false, () -> send(c, RemoteInput.SOURCE_CHOICE)), p);
             }
-            HorizontalScrollView s = new HorizontalScrollView(this);
-            s.setHorizontalScrollBarEnabled(false);
-            s.addView(row);
-            card.addView(s, Ui.wide(this, 10));
+            HorizontalScrollView side = new HorizontalScrollView(this);
+            side.setHorizontalScrollBarEnabled(false);
+            side.addView(row);
+            card.addView(side, Ui.wide(this, 10));
         }
         LinearLayout line = new LinearLayout(this);
         line.setGravity(Gravity.CENTER_VERTICAL);
         field = new EditText(this);
         field.setId(n.key.hashCode() & 0xFFFFFF | 1);       // one per chat: what was typed then survives another "Reply" there, and only there
-        field.setTextColor(0xFFFFFFFF);
-        field.setHintTextColor(Look.TEXT2);
+        field.setTextColor(s.plain);
+        field.setHintTextColor(Look.TEXT2 & 0xFF000000 | s.plain & 0xFFFFFF);
         field.setTextSize(16);
         field.setTypeface(Look.regular(this));
         field.setHint(action.input.getLabel() == null ? getString(R.string.reply) : action.input.getLabel());
@@ -77,7 +78,7 @@ public final class ReplyActivity extends Activity {
         field.setMaxLines(5);
         field.setBackground(null);
         line.addView(field, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        line.addView(Ui.button(this, getString(R.string.send), true, () -> send(field.getText().toString().trim(), RemoteInput.SOURCE_FREE_FORM_INPUT)));
+        line.addView(Ui.button(this, s, getString(R.string.send), true, () -> send(field.getText().toString().trim(), RemoteInput.SOURCE_FREE_FORM_INPUT)));
         card.addView(line, Ui.wide(this, 6));
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         p.bottomMargin = Ui.dp(this, 8);

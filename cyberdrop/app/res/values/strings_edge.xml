@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="edge_name">Edge light</string>
+    <string name="edge_text">Both long edges of the screen light up when a message arrives.</string>
+    <string name="edge_strength">Strength %d %%</string>
+    <string name="edge_time">Time</string>
+    <string name="edge_short">Short</string>
+    <string name="edge_normal">Normal</string>
+    <string name="edge_long">Long</string>
+    <string name="edge_lock">Also on the lock screen</string>
+    <string name="edge_dark">Also when the screen is off</string>
+    <string name="edge_dark_more">The screen comes on black, shows the light and goes off again. After that the phone is locked.</string>
+    <string name="edge_dark_know">With the screen off the light comes at most every 30 seconds, not while the phone lies face down or in a pocket, and not under 15 % battery. Some phones do not let an app switch the screen on; then the line below the switch says so.</string>
+    <string name="edge_last">last time the screen stayed off: %s</string>
+    <string name="edge_why_lies">the phone did not say how it lies</string>
+    <string name="edge_why_down">the phone lay face down</string>
+    <string name="edge_why_near">something was right in front of it</string>
+    <string name="edge_why_off">the phone did not switch it on. \u201cTurn screen on\u201d may have to be allowed for this app: phone settings, Apps, the three dots, Special access.</string>
+    <string name="edge_gap">At most every %d seconds</string>
+    <string name="edge_without">Not for these apps</string>
+    <string name="edge_show">Show it</string>
+    <string name="edge_soon">It is not there yet. Try again in a moment.</string>
+</resources>

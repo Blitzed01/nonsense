@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For the extras: which app is in front, no contents. The volume keys are asked for only while the volume bar is switched on. A picture of the
+     screen is taken only to know how bright it is behind a piece of glass (Bright.java): it becomes a few numbers at once and is shown and kept nowhere. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowsChanged|typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:canRequestFilterKeyEvents="true"
+    android:canTakeScreenshot="true"
+    android:notificationTimeout="0"
+    android:settingsActivity="app.cyberdrop.ExtrasPage"
+    android:description="@string/extras_about" />

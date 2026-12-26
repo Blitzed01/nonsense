@@ -183,6 +183,19 @@ final class Shell {
     static boolean dataSim(int subscription) { return helped(ShellService.DATA_SIM, subscription); }
     static boolean dark(boolean on) { return helped(ShellService.DARK, on ? 1 : 0); }
 
+    /**
+     * For an extra that needs what no command does: runs the static method "String shell(Context, String)" of one of its own classes in the helper's
+     * process, with the rights of the phone's shell and its context. Blocks, so not on the main thread. What it returned; null when there is no helper or it failed.
+     */
+    static String own(Class<?> c, String what) {
+        Result r = call(ShellService.OWN, in -> {
+            in.writeString(c.getName());
+            in.writeString(what);
+        }, () -> null);
+        if (r != null && r.code != 0) Trail.add("helper " + c.getSimpleName() + " -> " + r.out.trim());
+        return r == null || r.code != 0 ? null : r.out;
+    }
+
     private static boolean helped(int what, int value) {
         Result r = call(what, in -> in.writeInt(value), () -> null);
         if (r != null && r.code != 0) Trail.add("helper " + what + " -> " + r.code + " " + r.out.trim());
@@ -242,10 +255,14 @@ final class Shell {
 
     private static final ServiceConnection connection = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName n, IBinder b) {
+            boolean late;
             synchronized (Shell.class) {
-                if (service == null || service.isDone()) service = new CompletableFuture<>();
+                late = service == null || service.isDone();
+                if (late) service = new CompletableFuture<>();
                 service.complete(b);
             }
+            without = 0;
+            if (late) Extras.helper();          // nobody waits for it any more, so what they wanted is still to be done
         }
 
         /** The library forgets this connection right after this call, so a start that is under way has to be asked for again. */

@@ -39,7 +39,7 @@ final class Trial {
     static final float[] CLEAR = {1, 1, .38f, 1, 1, .38f, .38f, 1};
     /** So many ms, then the windows go, whatever happened to the page. */
     private static final int BOXES = 120000, STRIP = 90000;
-    private static final int BLUR = 186, DOWN = 120;        // of the strip: radius, and how far it reaches down into the app, in pixels of a screen 1440 wide
+    private static final int BLUR = Skin.radius(StripView.SOFT), DOWN = 120;        // of the strip: radius, and how far it reaches down into the app, in pixels of a screen 1440 wide
 
     final Shot shot;
     /** Which box each window is; empty while there are none. */

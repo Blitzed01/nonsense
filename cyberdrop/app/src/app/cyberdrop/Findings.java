@@ -15,7 +15,9 @@ import java.util.regex.Pattern;
  */
 final class Findings {
     /** Where the check is: 1..6, and since when. Kept, so that it goes on after the way to the home screen even if this process ended meanwhile. */
-    private static final String STEP = "step", AT = "at", BEGAN = "began", OPEN = "open", TRIP = "trip", LENT = "lent", COUNTS = "counts";
+    private static final String STEP = "step", AT = "at", BEGAN = "began", OPEN = "open", TRIP = "trip", LENT = "lent", HAD = "had", COUNTS = "counts", BUILD = "build";
+    /** In the note about the first strip: the phone never said whether it hangs there. */
+    static final String SILENT = "the phone's answer did not come";
     private static final long LONG = 30 * 60000L, WAY = 10 * 60000L;
     private static final int MOST = 5900;
 
@@ -30,7 +32,10 @@ final class Findings {
 
     static void begin(Context c) {
         boolean lent = lent(c), counts = counts(c);
-        of(c).edit().clear().putInt(STEP, 1).putLong(AT, System.currentTimeMillis()).putLong(BEGAN, System.currentTimeMillis()).putBoolean(OPEN, true).putBoolean(LENT, lent).putBoolean(COUNTS, counts).commit();
+        String had = had(c);
+        SharedPreferences.Editor e = of(c).edit().clear().putInt(STEP, 1).putLong(AT, System.currentTimeMillis()).putLong(BEGAN, System.currentTimeMillis()).putBoolean(OPEN, true).putBoolean(LENT, lent).putBoolean(COUNTS, counts).putString(BUILD, Build.FINGERPRINT);
+        if (lent && had != null) e.putString(HAD, had);
+        e.commit();
     }
 
     /** Seconds since it was started. */
@@ -55,11 +60,21 @@ final class Findings {
         e.commit();
     }
 
-    static boolean trip(Context c) { return of(c).contains(TRIP) && Math.abs(System.currentTimeMillis() - of(c).getLong(TRIP, 0)) < WAY; }
+    /** The extras' process never opens the check's file: two processes must not have the same one open. */
+    static boolean trip(Context c) { return !App.extra && of(c).contains(TRIP) && Math.abs(System.currentTimeMillis() - of(c).getLong(TRIP, 0)) < WAY; }
 
     /** The check got itself the right for windows over other apps, only for the strip, and has yet to give it back. */
     static boolean lent(Context c) { return of(c).getBoolean(LENT, false); }
-    static void lent(Context c, boolean on) { of(c).edit().putBoolean(LENT, on).commit(); }
+    static void lent(Context c, boolean on) {
+        SharedPreferences.Editor e = of(c).edit().putBoolean(LENT, on);
+        if (!on) e.remove(HAD);
+        else if (!lent(c)) e.putString(HAD, "");
+        e.commit();
+    }
+
+    /** What both rights were before that, in the words of the phone's shell: the old one, the new one. "": nothing was changed yet; null: version 1.1 did not write it down. */
+    static String had(Context c) { return of(c).getString(HAD, null); }
+    static void had(Context c, String words) { of(c).edit().putString(HAD, words).commit(); }
 
     /** The check made the phone count how it puts its pictures together, and has yet to end that. */
     static boolean counts(Context c) { return of(c).getBoolean(COUNTS, false); }
@@ -165,6 +180,17 @@ final class Findings {
         return all ? 0 : -1;
     }
 
+    /**
+     * The phone says nothing about whether the strip hangs on the app; so the check has seen it, on this very system. Version 1.1 did not write down on which one that was.
+     * But the check has also found out whether the blur is drawn, and that is known for this system only.
+     */
+    static boolean silent(Context c) {
+        String on = get(c, BUILD);
+        if (!get(c, "strip1", "").contains(SILENT) || on == null && Proof.known(c) == Proof.UNKNOWN) return false;
+        if (on == null) put(c, BUILD, on = Build.FINGERPRINT);
+        return on.equals(Build.FINGERPRINT);
+    }
+
     /** What "appops get" says about one right, in a word. */
     static String right(String out, String name) {
         Matcher m = Pattern.compile("(?m)^(?:Uid mode: )?" + name + ": (\\w+)").matcher(out);
@@ -196,7 +222,7 @@ final class Findings {
         String[] l = last.split("\n");
         if (l.length < 2) return last.substring(0, Math.min(200, last.length()));
         Matcher m = Pattern.compile("at app\\.cyberdrop\\.([^\\s(]+)\\(([^)]*)\\)").matcher(last);
-        return l[1].split(":")[0].trim() + (m.find() ? " in " + m.group(1) + ", " + m.group(2) : "") + (l[0].contains("glass switched off") ? ", glass switched off" : "");
+        return l[1].split(":")[0].trim() + (m.find() ? " in " + m.group(1) + ", " + m.group(2) : "") + (l[0].contains("glass switched off") ? ", glass switched off" : l[0].contains("look put aside") ? ", look put aside" : "");
     }
 
     static final String[] ROUTE = {"solid", "live blur", "still picture", "still picture in the cards"};

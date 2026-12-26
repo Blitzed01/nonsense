@@ -81,6 +81,23 @@ final class SemBlur {
      */
     static boolean put(View v, int r) { return put(v, r, Float.NaN, 0, 0, false); }
 
+    /** The same in the shape of a card: round is the radius of its corners in pixels. */
+    static boolean put(View v, int r, float round) {
+        if (missing != null) return false;
+        try {
+            Object b = builder.newInstance(window);
+            radius.invoke(b, r);
+            color.invoke(b, 0);
+            corner.invoke(b, round);
+            set.invoke(v, build.invoke(b));
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            missing = "refused: " + (e.getCause() != null ? e.getCause() : e);
+            Trail.add("live blur " + missing);
+            return false;
+        }
+    }
+
     /** zero, full: where the blur ends and up to where it is full, as shares of the view counted from the edge the angle names: 180 top, 0 bottom, 90 left, 270 right. */
     static boolean put(View v, int r, float zero, float full, float angle, boolean adjusted) {
         if (missing != null) return false;
@@ -102,7 +119,7 @@ final class SemBlur {
 
     /** After the window is gone or hidden, never while it can be seen. */
     static void none(View v) {
-        if (missing != null) return;
+        if (set == null) return;                // a call that has failed since does not mean that there is no blur from before
         try {
             set.invoke(v, (Object) null);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
@@ -192,8 +209,11 @@ final class SemBlur {
     }
 
     /** How strong the blur is while the finger pulls: One UI and Android both are done long before the panel is. */
-    static float curve(float open) {
-        float x = U.clamp01(open / .6f), y = 1 - x;
+    static float curve(float open) { return curve(open, .6f); }
+
+    /** arrive: how far open the panel is when all of it is there. */
+    static float curve(float open, float arrive) {
+        float x = U.clamp01(open / arrive), y = 1 - x;
         return 1 - .5f * (1 - (float) Math.cos(Math.PI * y * y));
     }
 }

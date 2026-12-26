@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,14 +35,17 @@ public final class NoteService extends NotificationListenerService {
     private HandlerThread thread;
     private Handler work;
     private NoteReader parser;
+    private PopCall calls;
     // worker thread only
     private final Map<String, Note> all = new LinkedHashMap<>();
     private final Map<String, StatusBarNotification> raw = new LinkedHashMap<>();
     private RankingMap order;
     /** Removed here, but the system keeps them for its own dropdown: chats answered in its pop-up. */
     private final Set<String> away = new HashSet<>();
-    /** What rings already; main thread only. */
-    private final Set<String> loud = new HashSet<>();
+    /** What rings or wants the whole screen: NoteReader.RINGS, PAGE, or 0 when it does not keep the extras back any more; main thread only. */
+    private final Map<String, Integer> loud = new HashMap<>();
+    /** So long something keeps the extras back that is neither a call nor an alarm but would like the whole screen, as a reminder that then stays in the list for hours, ms. */
+    private static final int A_WHILE = 30000;
     /** What was handed over last; main thread only. */
     private List<Note> last = Collections.emptyList();
     private boolean connected;
@@ -52,6 +56,7 @@ public final class NoteService extends NotificationListenerService {
         thread.start();
         work = new Handler(thread.getLooper());
         parser = new NoteReader(this);
+        calls = new PopCall(this);
     }
 
     @Override public void onDestroy() {
@@ -63,48 +68,76 @@ public final class NoteService extends NotificationListenerService {
     @Override public void onListenerConnected() {
         connected = true;
         running = this;
-        loud.clear();
+        quiet(loud::clear);
         Setup.heal(this);
         work.post(() -> {
             away.clear();
             all.clear();
             raw.clear();
+            calls.clear();
             try {
                 order = getCurrentRanking();
                 take(getActiveNotifications());
             } catch (RuntimeException e) {
                 Log.w("CyberDrop", "no list yet", e);
             }
+            calls.there(raw.values(), order);
             build.run();
         });
         if (reader != null) reader.filter();
+        Extras.cameOrWent();
     }
+
+    /** The last one that rang is over: then the extras may show something again. */
+    private void quiet(Runnable less) {
+        boolean was = holds();
+        less.run();
+        if (was && !holds()) Extras.rings(this, false);
+    }
+
+    private boolean holds() { return loud.containsValue(NoteReader.RINGS) || loud.containsValue(NoteReader.PAGE); }
 
     @Override public void onListenerDisconnected() {
         connected = false;
+        quiet(loud::clear);
         if (running == this) running = null;
+        Extras.cameOrWent();
     }
 
     @Override public void onNotificationPosted(StatusBarNotification s, RankingMap m) {
         if (s == null || !connected) return;
-        if (!NoteReader.urgent(s)) loud.remove(s.getKey());
-        else if (loud.add(s.getKey()) && reader != null) reader.urgent();
+        int now = NoteReader.loud(s);
+        Integer was = loud.get(s.getKey());
+        if (now == 0) {
+            quiet(() -> loud.remove(s.getKey()));
+        } else if (was == null || now == NoteReader.RINGS && was != now) {         // some ask for the screen first and say only then that it is a call
+            loud.put(s.getKey(), now);
+            if (was == null || was == 0) {
+                if (reader != null) reader.urgent();
+                Extras.rings(this, true);
+            }
+            if (now == NoteReader.PAGE) main.postDelayed(() -> quiet(() -> loud.replace(s.getKey(), NoteReader.PAGE, 0)), A_WHILE);
+        }
         work.post(() -> {
             order = m;
             away.remove(s.getKey());
+            boolean known = raw.containsKey(s.getKey());
             read(s);
+            if (!calls.came(s, m)) Extras.arrived(this, s, m, known, all.get(s.getKey()));
             soon();
         });
     }
 
     @Override public void onNotificationRemoved(StatusBarNotification s, RankingMap m, int reason) {
         if (s == null) return;
-        loud.remove(s.getKey());
+        quiet(() -> loud.remove(s.getKey()));
         work.post(() -> {
             order = m;
             away.remove(s.getKey());
             all.remove(s.getKey());
             raw.remove(s.getKey());
+            calls.gone(s.getKey());
+            Extras.withdrawn(s.getKey());
             soon();
         });
     }
@@ -187,6 +220,9 @@ public final class NoteService extends NotificationListenerService {
     // ---- for the panel, main thread
 
     List<Note> list() { return last; }
+
+    /** The dropdown's service is there: only it can open the page of what rings. */
+    void ringing() { work.post(() -> calls.there(raw.values(), order)); }
 
     /** Compares with the system once more: an update can get lost while a reply keeps a notification alive. */
     void refresh() {

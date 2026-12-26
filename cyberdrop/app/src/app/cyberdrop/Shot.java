@@ -3,16 +3,13 @@ package app.cyberdrop;
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.graphics.Bitmap;
-import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.ColorSpace;
 import android.graphics.HardwareBufferRenderer;
-import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.RecordingCanvas;
 import android.graphics.RenderEffect;
 import android.graphics.RenderNode;
-import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.hardware.HardwareBuffer;
 import android.hardware.SyncFence;
@@ -48,7 +45,80 @@ final class Shot {
             this.deep = deep;
             this.w = w;
             this.h = h;
+            light = measure();
         }
+
+        final Light light;
+
+        /** From the copy that is about as soft as the cards show it. On the worker thread, like all that makes a picture. */
+        private Light measure() {
+            Bitmap b = null;
+            try {
+                b = readable(soft);
+                int w = b.getWidth(), h = b.getHeight();
+                if (w < Light.ACROSS || h < Light.DOWN) return Light.NONE;
+                int[] p = new int[w * h];
+                b.getPixels(p, 0, w, 0, 0, w, h);
+                float[] most = new float[Light.ACROSS * Light.DOWN], least = new float[most.length];
+                java.util.Arrays.fill(least, 1);
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                    int c = p[y * w + x], i = y * Light.DOWN / h * Light.ACROSS + x * Light.ACROSS / w;
+                    float v = (.2126f * (c >> 16 & 255) + .7152f * (c >> 8 & 255) + .0722f * (c & 255)) / 255;
+                    if (v > most[i]) most[i] = v;
+                    if (v < least[i]) least[i] = v;
+                }
+                return new Light(most, least, this.w, this.h);
+            } catch (RuntimeException | LinkageError | OutOfMemoryError e) {        // then it counts as unknown
+                Trail.add("brightness: " + e);
+                return Light.NONE;
+            } finally {
+                if (b != null && b != soft) b.recycle();
+            }
+        }
+    }
+
+    /** How bright it is behind the panel where it is brightest and where it is darkest, in fields: what the colours of a look have to be readable over. 0 black, 1 white. Never changes. */
+    static final class Light {
+        static final int ACROSS = 12, DOWN = 26;
+        /** Nobody knows: the worst it can be. */
+        static final Light NONE = new Light(null, null, 1, 1);
+        private final float[] most, least;
+        private final float wide, high;
+
+        private Light(float[] most, float[] least, int w, int h) {
+            this.most = most;
+            this.least = least;
+            wide = w / (float) ACROSS;
+            high = h / (float) DOWN;
+        }
+
+        /** Both together, in each field the brighter one at its brightest and the darker one at its darkest. */
+        Light and(Light o) {
+            if (most == null || o.most == null) return NONE;
+            float[] m = most.clone(), l = least.clone();
+            for (int i = 0; i < m.length; i++) {
+                m[i] = Math.max(m[i], o.most[i]);
+                l[i] = Math.min(l[i], o.least[i]);
+            }
+            return new Light(m, l, Math.round(wide * ACROSS), Math.round(high * DOWN));
+        }
+
+        /**
+         * The highest (bright) or lowest brightness within a part of the screen. A field beside it counts the more the nearer it is, and all of it once it is touched:
+         * so nothing jumps when that part moves, and it is never taken for easier to read than it is.
+         */
+        float at(float l, float t, float r, float b, boolean bright) {
+            if (most == null) return bright ? 1 : 0;
+            float x = Math.max(0, l / wide), y = Math.max(0, t / high), right = Math.min(ACROSS, r / wide), below = Math.min(DOWN, b / high), v = 0;
+            for (int j = Math.max(0, Math.min(DOWN - 1, (int) y) - 1), n = Math.min(DOWN - 1, (int) below + 1); j <= n; j++) for (int i = Math.max(0, Math.min(ACROSS - 1, (int) x) - 1), m = Math.min(ACROSS - 1, (int) right + 1); i <= m; i++) {
+                float k = near(i, x, right) * near(j, y, below);
+                if (k > 0) v = Math.max(v, k * (bright ? most[j * ACROSS + i] : 1 - least[j * ACROSS + i]));
+            }
+            return bright ? v : 1 - v;
+        }
+
+        /** 1 where field i is touched by what lies from a to b, 0 when a whole field is between them. */
+        private static float near(int i, float a, float b) { return 1 - Math.min(1, Math.max(0, Math.max(a - i - 1, i - b))); }
     }
 
     private static final int GAP = 340;         // Android refuses a second picture within 333 ms
@@ -65,7 +135,8 @@ final class Shot {
     private final Consumer<Pics> got;
     private final boolean able;
     private volatile int turn;
-    private long asked;
+    /** When this process last asked for a picture, whoever it was (see Bright): the phone counts them all together. */
+    static long asked;
     private boolean waits;
     private int[] made;                         // the softest copy of the picture that is just being made; worker thread only
     private volatile int[] last;                // that of the last one that got through, the next is measured against it: one that was thrown away nobody has seen
@@ -96,7 +167,7 @@ final class Shot {
         int mine = ++turn;
         waits = true;
         long wait = asked + GAP - SystemClock.uptimeMillis();
-        if (asked != 0 && wait > 0) main.postDelayed(() -> { if (mine == turn) ask(mine, own); }, wait);
+        if (asked != 0 && wait > 0) main.postDelayed(() -> { if (mine == turn) take(own); }, wait);          // somebody else may have asked meanwhile
         else ask(mine, own);
     }
 
@@ -276,16 +347,6 @@ final class Shot {
 
     // ---- the copies
 
-    /** Four reads, each the mean of 2 x 2 pixels: together exactly the mean of 4 x 4. */
-    private static final String QUARTER = """
-            uniform shader big;
-            vec4 main(vec2 p) {
-                vec2 q = p * 4.0;
-                return (big.eval(q + vec2(-1.0, -1.0)) + big.eval(q + vec2(1.0, -1.0)) + big.eval(q + vec2(-1.0, 1.0)) + big.eval(q + vec2(1.0, 1.0))) * 0.25;
-            }
-            """;
-    private static RuntimeShader quarter;
-
     /** Worker thread only. */
     private Pics make(HardwareBuffer buffer, ColorSpace space) throws Exception {
         Bitmap big = Bitmap.wrapHardwareBuffer(buffer, space);
@@ -322,21 +383,16 @@ final class Shot {
 
     interface Render { Bitmap draw(RenderNode n, int w, int h) throws Exception; }
 
+    /**
+     * Half as wide twice: together the mean of 4 x 4 pixels. Drawn plainly, as for Bright, because a shader of our own would hold on to the full picture (18 MB) until Java next
+     * clears its memory, which in a process that sleeps may be hours.
+     */
     private static Bitmap quarter(Bitmap big, Render out) throws Exception {
-        int w4 = (big.getWidth() + 3) / 4, h4 = (big.getHeight() + 3) / 4;
-        if (quarter == null) quarter = new RuntimeShader(QUARTER);
-        BitmapShader all = new BitmapShader(big, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-        all.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
-        quarter.setInputShader("big", all);
-        Paint p = new Paint();
-        p.setShader(quarter);
-        RenderNode n = node(w4, h4, 0, c -> c.drawRect(0, 0, w4, h4, p));
+        Bitmap half = Bright.half(big, out);
         try {
-            return out.draw(n, w4, h4);
+            return Bright.half(half, out);
         } finally {
-            // nothing may hold on to the full picture (18 MB) until the next pull
-            n.discardDisplayList();
-            quarter.setInputShader("big", new BitmapShader(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+            half.recycle();
         }
     }
 
@@ -360,6 +416,7 @@ final class Shot {
             Pics p = copies(render(node(n, n, 0, c -> c.drawColor(0xFF808080)), n, n), Shot::render);       // like the real one it has to lie on the graphics chip already
             for (int r : route == Glass.LIVE ? new int[] {Glass.LIVE, Glass.PICTURE} : new int[] {Glass.PICTURE, Glass.LIVE}) {
                 Glass g = new Glass(ms -> { });
+                if (Looks.now().glassy) g.skin(Looks.now());
                 g.made(r);
                 g.size(n, 64);
                 g.show(p);
@@ -398,7 +455,7 @@ final class Shot {
     }
 
     /** Draws off the screen into a new picture that stays on the graphics chip. */
-    private static Bitmap render(RenderNode n, int w, int h) throws Exception {
+    static Bitmap render(RenderNode n, int w, int h) throws Exception {
         try (HardwareBuffer b = HardwareBuffer.create(w, h, HardwareBuffer.RGBA_8888, 1, HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE | HardwareBuffer.USAGE_GPU_COLOR_OUTPUT); HardwareBufferRenderer r = new HardwareBufferRenderer(b)) {
             r.setContentRoot(n);
             CountDownLatch done = new CountDownLatch(1);

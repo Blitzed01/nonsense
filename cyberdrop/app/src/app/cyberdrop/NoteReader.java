@@ -119,6 +119,16 @@ final class NoteReader {
         return n.fullScreenIntent != null || style(n.extras).equals("CallStyle") && number(n.extras, Notification.EXTRA_CALL_TYPE) == 1;
     }
 
+    /** For the extras. RINGS: a call or an alarm, which goes on until somebody does something about it. PAGE: something else that would like the whole screen. 0: neither, also a call that has been answered, which often keeps its page. */
+    static final int PAGE = 1, RINGS = 2;
+
+    static int loud(StatusBarNotification s) {
+        Notification n = s.getNotification();
+        boolean call = style(n.extras).equals("CallStyle");
+        if (!urgent(s) || call && number(n.extras, Notification.EXTRA_CALL_TYPE) == 2) return 0;
+        return call || Notification.CATEGORY_CALL.equals(n.category) || Notification.CATEGORY_ALARM.equals(n.category) ? RINGS : PAGE;
+    }
+
     static int section(Note n, Ranking r) {
         if (n.media != null) return Note.MEDIA;
         if (n.call || n.colorized && r.getImportance() > NotificationManager.IMPORTANCE_MIN) return Note.ONGOING;

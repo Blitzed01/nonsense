@@ -13,13 +13,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.util.function.IntConsumer;
 
 /** Setup and options. */
 public final class MainActivity extends Activity {
@@ -27,10 +26,11 @@ public final class MainActivity extends Activity {
     private LinearLayout page, setup;
     private TextView state;
     private Ui.Toggle on, clear;
-    private boolean working;
+    /** The phone does not say whether this app is on its list of those that never sleep. So the button for it stays in sight until it was tapped once. */
+    private static final String SLEPT = "slept";
+    private boolean working, open;
     private String drawn = "";
-    private TextView made;
-    private IntConsumer dark;
+    private TextView made, still;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout a = Ui.card(page);
         on = Ui.toggle(a, R.string.use, R.string.use_more, Prefs.on(this), this::use);
+        a.addView(still = Ui.text(this, "", 14, 0xFFFF6B8B, false), Ui.wide(this, 8));
         LinearLayout row = new LinearLayout(this);
         TextView[] b = {Ui.button(this, getString(R.string.try_it), true, this::tryIt), Ui.button(this, getString(R.string.edit_tiles), false, () -> startActivity(new Intent(this, EditActivity.class)))};
         for (int i = 0; i < b.length; i++) {
@@ -103,10 +104,12 @@ public final class MainActivity extends Activity {
 
         LinearLayout l = Ui.card(page);
         Ui.title(l, R.string.look);
-        bar(l, R.string.size, Prefs.SIZE_MIN, Prefs.SIZE_MAX, Prefs.size(this), Prefs.SIZE);
-        dark = bar(l, R.string.dim, 0, 100, Prefs.dim(this, seeThrough()), Prefs.DIM);
+        l.addView(Ui.text(this, getString(R.string.customize_more), 14, Look.STATUS, false));
+        l.addView(Ui.button(this, getString(R.string.customize), true, () -> startActivity(new Intent(this, LookActivity.class))), Ui.wide(this, 10));
         Ui.toggle(l, R.string.whole, R.string.whole_more, Prefs.whole(this), v -> Prefs.put(this, Prefs.WHOLE, v));
         Ui.toggle(l, R.string.replace, R.string.replace_more, Prefs.replace(this), v -> Prefs.put(this, Prefs.REPLACE, v));
+
+        ExtrasPage.row(this, page);
 
         LinearLayout n = Ui.card(page);
         Ui.title(n, R.string.know);
@@ -119,59 +122,43 @@ public final class MainActivity extends Activity {
         n.addView(Ui.button(this, getString(R.string.report), false, this::report), Ui.wide(this, 14));
     }
 
-    /** Gives back what shows another value without a finger on it. */
-    private IntConsumer bar(LinearLayout into, int name, int from, int to, int v, String key) {
-        TextView t = Ui.text(this, getString(name, v), 16, 0xFFFFFFFF, false);
-        t.setPadding(0, Ui.dp(this, 8), 0, 0);
-        into.addView(t);
-        Ui.Bar b = new Ui.Bar(this, from, to, v, (x, last) -> {
-            t.setText(getString(name, x));
-            if (!last) return;
-            Prefs.put(this, key, x);
-            if (key.equals(Prefs.DIM)) Prefs.put(this, Prefs.DIMMED, true);         // from now on exactly this, with glass and without
-            if (DropService.running != null) DropService.running.renew();
-        });
-        into.addView(b);
-        return x -> { if (b.show(x)) t.setText(getString(name, x)); };
-    }
-
     // ---- glass
 
     /** Off is version 1.0 again: solid cards, and nothing of the glass runs. */
     private void glass(boolean v) {
-        Prefs.put(this, Prefs.GLASS, v ? 0 : Glass.FLAT + 1);
-        Prefs.put(this, Prefs.BROKE, false);
-        App.again(this);
-        if (DropService.running != null) DropService.running.renew();
+        Looks.switched(this, v);
         check();
     }
-
-    /** The panel is made of glass right now, or will be once the service runs. */
-    private boolean seeThrough() { return DropService.running == null ? Prefs.glassy(this) : DropService.running.route() != Glass.FLAT; }
 
     // ---- setup
 
     private void check() {
+        String s = Extras.works(this, Extras.POP) ? null : Extras.POP.remains(this);           // whichever switch it was
+        if (s != null && Setup.goes(this)) s += " " + getString(R.string.pop_stays);
+        still.setText(s);
+        still.setVisibility(s == null ? android.view.View.GONE : android.view.View.VISIBLE);
         GlassCheck.giveBack(getApplicationContext());           // should a check have ended before it could; here also as soon as Shizuku answers
         boolean drop = DropService.running != null, notes = Setup.listens(this), writes = Setup.writes(this);
         int shell = Shell.state();
         state.setText(!Prefs.on(this) ? R.string.state_off : !drop || !notes || !writes ? R.string.state_missing : R.string.state_on);
         clear.set(Prefs.glassy(this));          // after an error the app itself switches it off
         made.setText(Prefs.broke(this) ? R.string.glass_broke : !Prefs.glassy(this) ? R.string.glass_off : drop ? DropService.running.way() : R.string.glass_waits);
-        dark.accept(Prefs.dim(this, seeThrough()));
-        String now = drop + "," + notes + "," + writes + "," + Setup.secure(this) + "," + Setup.awake(this) + "," + Setup.codes(this) + "," + shell + "," + working;
+        String now = drop + "," + notes + "," + writes + "," + Setup.secure(this) + "," + Setup.awake(this) + "," + Setup.codes(this) + "," + shell + "," + working + "," + open + "," + Prefs.of(this).getBoolean(SLEPT, false);
         if (now.equals(drawn)) return;
         drawn = now;
         setup.removeAllViews();
-        Ui.title(setup, R.string.setup);
-        boolean all = drop && notes && writes && Setup.secure(this) && Setup.awake(this) && Setup.codes(this);
-        if (!all || shell != Shell.READY) {
+        boolean all = drop && notes && writes && Setup.secure(this) && Setup.awake(this) && Setup.codes(this), fine = all && shell == Shell.READY;
+        if (!fine) {
+            Ui.title(setup, R.string.setup);
             int say = shell == Shell.READY ? R.string.sz_ready : shell == Shell.CLOSED ? R.string.sz_closed : shell == Shell.SILENT ? R.string.sz_silent : R.string.sz_none;
             setup.addView(Ui.text(this, getString(say), 14, Look.STATUS, false));
             if (shell == Shell.READY) setup.addView(Ui.button(this, getString(working ? R.string.working : R.string.set_up), true, this::all), Ui.wide(this, 10));
             else if (shell == Shell.CLOSED) setup.addView(Ui.button(this, getString(R.string.sz_allow), true, Shell::ask), Ui.wide(this, 10));
             else if (shell == Shell.SILENT) setup.addView(Ui.button(this, getString(R.string.sz_open), true, this::openShizuku), Ui.wide(this, 10));
         }
+        if (all) fold(fine ? R.string.setup_fine : R.string.setup_rights);
+        if (Tiles.SAMSUNG && all && !open && !Prefs.of(this).getBoolean(SLEPT, false)) setup.addView(Ui.button(this, getString(R.string.never_sleep), false, this::neverSleep), Ui.wide(this, 10));
+        if (all && !open) return;
         String pkg = getPackageName();
         line(R.string.r_service, R.string.r_service_more, drop, () -> go(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         line(R.string.r_notes, R.string.r_notes_more, notes, () -> {
@@ -183,6 +170,23 @@ public final class MainActivity extends Activity {
         line(R.string.r_codes, R.string.r_codes_more, Setup.codes(this), () -> say(R.string.only_shizuku));
         if (!drop || !notes) setup.addView(Ui.button(this, getString(R.string.restricted), false, () -> go(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)))), Ui.wide(this, 10));
         if (Tiles.SAMSUNG) setup.addView(Ui.button(this, getString(R.string.never_sleep), false, this::neverSleep), Ui.wide(this, 10));
+    }
+
+    /** Nothing is missing: one line, and a tap shows what there is. */
+    private void fold(int name) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(Ui.dp(this, 36));
+        row.addView(Ui.text(this, getString(name), 16, 0xFFFFFFFF, false), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        ImageView arrow = new ImageView(this);
+        arrow.setImageDrawable(Look.icon(this, R.drawable.k_expand, Look.CYAN));
+        arrow.setRotation(open ? 180 : 0);
+        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18)));
+        row.setOnClickListener(v -> {
+            open = !open;
+            check();
+        });
+        setup.addView(row);
     }
 
     private void line(int name, int more, boolean done, Runnable tap) {
@@ -222,6 +226,7 @@ public final class MainActivity extends Activity {
                 Prefs.put(c, Prefs.ON, true);
                 on.set(true);
                 if (DropService.running != null) DropService.running.renew();
+                Extras.allowed(c);
                 check();
             });
         });
@@ -232,7 +237,7 @@ public final class MainActivity extends Activity {
         Prefs.put(this, Prefs.ON, v);
         Setup.want(this, v);
         if (DropService.running != null) DropService.running.rearranged();
-        if (Setup.secure(this)) Setup.list(this, v);
+        if (!v) Setup.off(this, true); else if (Setup.secure(this)) Setup.list(this, true);
         check();
     }
 
@@ -250,6 +255,7 @@ public final class MainActivity extends Activity {
 
     /** Samsung's list of apps that are never put to sleep; it can only be changed by hand. */
     private void neverSleep() {
+        Prefs.put(this, SLEPT, true);
         if (!go(new Intent("com.samsung.android.sm.ACTION_OPEN_CHECKABLE_LISTACTIVITY").setPackage("com.samsung.android.lool").putExtra("activity_type", 2))) go(new Intent(Intent.ACTION_POWER_USAGE_SUMMARY));
     }
 
@@ -271,7 +277,7 @@ public final class MainActivity extends Activity {
             v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* never */ }
         String s = "Cyber Dropdown " + v + "\n" + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", " + Build.DISPLAY
-                + "\nsetup " + drawn + "\nsignals " + (DropService.running == null ? "-" : DropService.running.signals()) + "\n\n" + Trail.text() + "\n\n" + (App.lastError(this) == null ? "no error" : App.lastError(this));
+                + "\nsetup " + drawn + "\nsignals " + (DropService.running == null ? "-" : DropService.running.signals()) + "\n\n" + Trail.text() + "\n\n" + Extras.report(this) + "\n\n" + (App.lastError(this) == null ? "no error" : App.lastError(this));
         getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("report", s));
         say(R.string.copied);
         App.forgetError(this);

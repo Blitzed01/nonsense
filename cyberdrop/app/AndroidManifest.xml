@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.cyberdrop" android:versionCode="2" android:versionName="1.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.cyberdrop" android:versionCode="3" android:versionName="1.2">
     <!-- 28 on purpose: from 29 on an app may no longer switch Wi-Fi, Bluetooth and the like, or close the phone's own dropdown. -->
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="28" />
 
@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <!-- only for the strip in the glass check: Shizuku lends them for a minute. The panel itself does not need them -->
+    <!-- only for glass behind the status bar: Shizuku lends them, for a minute to the glass check and to the extra as long as it is switched on. The panel itself does not need them -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.SYSTEM_APPLICATION_OVERLAY" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -22,6 +22,9 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- some phones let an app switch the screen on only with this one: charging animation and edge light with the screen off, if the owner wants that -->
+    <uses-permission android:name="android.permission.TURN_SCREEN_ON" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application android:name=".App" android:label="@string/app_name" android:icon="@drawable/t_app" android:allowBackup="false" android:hardwareAccelerated="true"
@@ -41,6 +44,14 @@
             </intent-filter>
         </service>
 
+        <!-- The extras, in a process of their own. Switched on only with the first of them, so that nobody sees a second service who uses none. -->
+        <service android:name=".ExtraService" android:process=":extra" android:enabled="false" android:label="@string/extras_label" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/extra" />
+        </service>
+
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -50,6 +61,12 @@
         <!-- it measures on the whole screen, so not beside another app -->
         <activity android:name=".GlassCheck" android:exported="false" android:launchMode="singleTask" android:screenOrientation="portrait" android:resizeableActivity="false" />
         <activity android:name=".EditActivity" android:exported="false" android:launchMode="singleTask" />
+        <!-- not started anew when the phone turns: it may be waiting for a picture from another app -->
+        <activity android:name=".ExtrasPage" android:exported="false" android:launchMode="singleTask" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|navigation" />
+        <!-- not started anew either: a half-moved slider, the photo picker and the file dialog lead back to the same page -->
+        <activity android:name=".LookActivity" android:exported="false" android:launchMode="singleTask" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize|stateAlwaysHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|navigation" />
+        <activity android:name=".AppsPage" android:exported="false" />
         <!-- never started anew while somebody types -->
         <activity android:name=".ReplyActivity" android:exported="false" android:theme="@style/Reply" android:taskAffinity="" android:excludeFromRecents="true" android:launchMode="singleInstance"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection" />

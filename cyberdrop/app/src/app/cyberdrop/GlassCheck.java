@@ -11,7 +11,6 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -122,6 +121,14 @@ public final class GlassCheck extends Activity implements Trial.Page {
         stop();
         main.removeCallbacksAndMessages(null);
         giveBack(getApplicationContext());
+        told();
+    }
+
+    /** The extras hear what was found out, and the strip gets the right it needs now, or gives back what it no longer needs. */
+    private void told() {
+        Context c = getApplicationContext();
+        Extras.changed();
+        Shell.later(() -> StripRight.fit(c));
     }
 
     @Override public void onBackPressed() {
@@ -685,7 +692,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
             failed(i, "the phone refused it, answer " + trial.answer());
             return;
         }
-        String shown = "shown, " + (i == Findings.HUNG ? "the phone's answer " + (trial.answer() < 0 ? "did not come" : trial.answer()) : "the right: " + right[i]);
+        String shown = "shown, " + (i == Findings.HUNG ? trial.answer() < 0 ? Findings.SILENT : "the phone's answer " + trial.answer() : "the right: " + right[i]);
         say(R.string.check_line, getString(R.string.check_top, i));
         answer(R.string.check_yes, false, () -> line(i, "yes"));
         answer(R.string.check_no, false, () -> line(i, "no"));
@@ -738,10 +745,15 @@ public final class GlassCheck extends Activity implements Trial.Page {
         };
         Shell.later(() -> {
             synchronized (Findings.class) {         // never at the same time as giveBack(), which may still be waiting for Shizuku too
-                if (!giving && Findings.lent(this)) {
-                    Shell.Result r = Shell.sh("cmd appops set " + p + " SYSTEM_ALERT_WINDOW allow; cmd appops set --uid " + p + " SYSTEM_APPLICATION_OVERLAY allow", 5);
+                String ask = "cmd appops get " + p + " SYSTEM_APPLICATION_OVERLAY; " + "cmd appops get " + p + " SYSTEM_ALERT_WINDOW";
+                Shell.Result r = !giving && Findings.lent(this) ? Shell.sh(ask, 5) : null;
+                if (r != null) {
+                    // what is there already is the owner's own or the strip's: that is neither taken nor given back
+                    if ("".equals(Findings.had(this))) Findings.had(this, word(r.out, OLD) + "," + word(r.out, NEW));
+                    String line = set(this, false);
+                    if (!line.isEmpty()) r = Shell.sh(line, 5);
                     if (r != null && r.code != 0) Trail.add("glass check: the new right, " + r.out.trim());
-                    r = Shell.sh("cmd appops get " + p + " SYSTEM_APPLICATION_OVERLAY; " + "cmd appops get " + p + " SYSTEM_ALERT_WINDOW", 5);
+                    r = Shell.sh(ask, 5);
                     if (r != null) {
                         right[Findings.RIGHT] = Findings.right(r.out, "SYSTEM_APPLICATION_OVERLAY");
                         right[Findings.PLAIN] = Findings.right(r.out, "SYSTEM_ALERT_WINDOW");
@@ -756,23 +768,40 @@ public final class GlassCheck extends Activity implements Trial.Page {
 
     private static final String NO_SHIZUKU = "not looked at, no Shizuku for the right", STOP = "dumpsys SurfaceFlinger --timestats -disable -clear";
     private static volatile boolean giving;
+    private static final String OLD = "SYSTEM_ALERT_WINDOW", NEW = "SYSTEM_APPLICATION_OVERLAY";
+
+    private static String word(String out, String name) {
+        String w = Findings.right(out, name);
+        return w.matches("allow|ignore|deny|foreground") ? w : "default";
+    }
+
+    /** The shell line that takes both rights as far as they were not there, or makes them again what they were. The new right goes by the app as a whole. */
+    private static String set(Context c, boolean back) {
+        String had = Findings.had(c), p = c.getPackageName();
+        if (had != null && had.isEmpty()) return "";
+        String[] w = had == null ? new String[] {"default", "default"} : had.split(",");
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < 2; i++) if (!w[i].equals("allow")) s.append(s.length() == 0 ? "" : "; ").append("cmd appops set ").append(i == 0 ? "" : "--uid ").append(p).append(' ').append(i == 0 ? OLD : NEW).append(' ').append(back ? w[i] : "allow");
+        return s.toString();
+    }
 
     /** Takes the lent right away again, and ends the phone's counting when nobody waits for the numbers any more. Should this process end or Shizuku be gone meanwhile, it is done as soon as the app is open and Shizuku there. */
     static void giveBack(Context c) {
         boolean lent = Findings.lent(c), counts = Findings.counts(c) && !Findings.trip(c);
         if (!lent && !counts || giving || !Shell.ready()) return;
         giving = true;
-        String p = c.getPackageName();
         Shell.later(() -> {
             synchronized (Findings.class) {
                 if (!giving) return;                // needed again already
-                Shell.Result r = Shell.sh((lent ? "cmd appops set " + p + " SYSTEM_ALERT_WINDOW default; cmd appops set --uid " + p + " SYSTEM_APPLICATION_OVERLAY default" : "") + (lent && counts ? "; " : "") + (counts ? STOP : ""), 5);
-                if (r != null && giving) {
+                String line = lent ? set(c, true) : "";
+                if (counts) line += (line.isEmpty() ? "" : "; ") + STOP;
+                if ((line.isEmpty() || Shell.sh(line, 5) != null) && giving) {
                     if (lent) Findings.lent(c, false);
                     if (counts) Findings.counts(c, false);
                 }
                 giving = false;
             }
+            if (lent) StripRight.fit(c);            // the strip may have found it there and not taken it for itself
         });
     }
 
@@ -898,6 +927,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
     private void result() {
         DropService d = DropService.running;
         if (d != null) d.renew();
+        told();
         say(getString(R.string.check_result, way(d), strip(Findings.strip(this))), getString(R.string.check_paste));
         clear(false);
         answer(R.string.check_copy, true, this::copy);
@@ -917,7 +947,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
     }
 
     private String strip(int best) {
-        if (best > 0) return getString(R.string.check_strip_yes);
+        if (best > 0) return getString(SemBlur.FROZE.equals(SemBlur.off(this)) ? R.string.check_strip_frozen : R.string.check_strip_yes);
         if (best == 0) return getString(R.string.check_strip_no);
         return getString(!blurs() ? R.string.check_strip_blur : NO_SHIZUKU.equals(Findings.get(this, "strip" + Findings.RIGHT)) ? R.string.check_strip_shizuku : R.string.check_strip_open);
     }
@@ -939,7 +969,7 @@ public final class GlassCheck extends Activity implements Trial.Page {
                 + "\nOne UI " + oneUi() + ", service " + (d != null ? "on" : "OFF") + ", pictures " + (d != null && d.pictures() ? "allowed" : "NOT allowed") + ", Shizuku " + new String[] {"not installed", "not running", "not allowed", "ready"}[Shell.state()] + ", own settings right " + (Setup.secure(this) ? "yes" : "no")
                 + "\nbattery saver " + (SemBlur.saving(this) ? "ON" : "off") + ", theme " + SemBlur.themed(this) + ", less transparency " + (SemBlur.REDUCED.equals(off) ? "ON" : SemBlur.reduceKey().isEmpty() ? "setting not known" : "off")
                 + "\nblur calls " + (SemBlur.missing() == null ? "found" : SemBlur.missing()) + ": " + SemBlur.calls() + "\nright now " + (off == null ? "nothing speaks against live blur" : off) + (error == null ? "" : "\nlast error: " + Findings.fault(error));
-        String way = (d == null ? "no service" : Findings.ROUTE[d.route()]) + (Prefs.pane(this) ? ", in a window of its own" : ", in the panel's window") + "; glass " + (Prefs.glassy(this) ? "on" : "switched OFF") + ", radius " + Prefs.soft(this) + ", darkness " + Prefs.dim(this, d != null && d.route() != Glass.FLAT)
+        String way = (d == null ? "no service" : Findings.ROUTE[d.route()]) + (Prefs.pane(this) ? ", in a window of its own" : ", in the panel's window") + "; glass " + (Prefs.glassy(this) ? "on" : "switched OFF") + ", radius " + Looks.now().radius + ", darkness " + Looks.now().get(Skin.DIM) + ", ground " + Prefs.ground(this)
                 + "\n" + way(d) + " " + strip(Findings.strip(this));
         return Findings.report(this, facts, way, Trail.text());
     }

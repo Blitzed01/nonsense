@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pop_name">Pop-up messages</string>
+    <string name="pop_text">New messages of the apps you choose come as a card of the dropdown.</string>
+    <string name="pop_what">What this changes on your phone: for the apps you choose, the phone\'s own pop-up is switched off, so that you do not see two. It comes back when you take an app off the list or switch this off. Before you remove Cyber Dropdown, tap \u201cUndo everything\u201d below while Shizuku runs, or it stays off.</string>
+    <string name="pop_lately">Apps that sent a message lately</string>
+    <string name="pop_apps">All chosen apps</string>
+    <string name="pop_apps_more">Tap to choose from all apps.</string>
+    <string name="pop_seconds">Goes away after %d seconds</string>
+    <string name="pop_full">Not over games and videos in full screen</string>
+    <string name="pop_show">Show one</string>
+    <string name="pop_stay">Sound, vibration and the message list stay as they are.</string>
+    <string name="pop_first">The first message of a new kind may still pop up the phone\'s way.</string>
+    <string name="pop_calls">Calls, alarms and navigation are left to the phone, and so are the Phone app, alarm clocks and apps whose pop-up cannot be switched off. If a call comes in a kind of message whose pop-up is switched off, its page opens by itself.</string>
+    <string name="pop_quiet">Nothing pops up on the lock screen, while a call or an alarm rings, or while Do Not Disturb holds a message back.</string>
+    <string name="pop_two">Do you still see a second, small pop-up? In the phone\'s settings under Notifications, set the pop-up style to \u201cDetailed\u201d.</string>
+    <!-- the line below the switch -->
+    <string name="pop_none">Choose at least one app below</string>
+    <string name="pop_deaf">Waiting for access to your notifications. Allow it on the app\'s first page, under Setup.</string>
+    <plurals name="pop_route">
+        <item quantity="one">for %d kind of message</item>
+        <item quantity="other">for %d kinds of messages</item>
+    </plurals>
+    <plurals name="pop_waits">
+        <item quantity="one">%d kind of message still pops up the phone\'s way. Start Shizuku, or switch it off yourself below.</item>
+        <item quantity="other">%d kinds of messages still pop up the phone\'s way. Start Shizuku, or switch them off yourself below.</item>
+    </plurals>
+    <plurals name="pop_back">
+        <item quantity="one">The phone\'s own pop-up is still off for %d kind of message. Start Shizuku, then it is put back by itself.</item>
+        <item quantity="other">The phone\'s own pop-up is still off for %d kinds of messages. Start Shizuku, then they are put back by themselves.</item>
+    </plurals>
+    <!-- on the first page, after the line above, with the whole dropdown switched off -->
+    <string name="pop_stays">Until then this app stays ready in the background, so that you do not miss a call in them.</string>
+    <string name="pop_back_soon">Putting the phone\'s own pop-ups back\u2026</string>
+    <string name="pop_hand">These still pop up the phone\'s way. Tap one and switch off \u201cShow as pop-up\u201d there, then the card comes instead. If you stop using this, switch it on there again.</string>
+    <string name="pop_hand_on">You switched \u201cShow as pop-up\u201d off for these. Please switch it on again: they do not use the card any more, or calls come in them.</string>
+    <string name="pop_hand_done">Done? If this stays here, it is checked with the next message.</string>
+    <string name="pop_keep">The phone\'s own pop-up stays for: %s. Either the phone does not let it be switched off, or the app is an alarm clock.</string>
+    <string name="pop_back_hand">You switched off the phone\'s pop-up yourself for: %s. If you have not done it yet, switch it on again in the phone\'s settings under Notifications.</string>
+    <!-- after \"Undo everything\" -->
+    <plurals name="pop_undo_shizuku">
+        <item quantity="one">The phone\'s own pop-up for %d kind of message. It is put back as soon as Shizuku runs.</item>
+        <item quantity="other">The phone\'s own pop-ups for %d kinds of messages. They are put back as soon as Shizuku runs.</item>
+    </plurals>
+    <plurals name="pop_undo_refused">
+        <item quantity="one">The phone\'s own pop-up for %d kind of message: the phone has not put it back yet. Tap \u201cUndo everything\u201d once more. If it belongs to your phone app, choose another phone app first.</item>
+        <item quantity="other">The phone\'s own pop-ups for %d kinds of messages: the phone has not put them back yet. Tap \u201cUndo everything\u201d once more. If they belong to your phone app, choose another phone app first.</item>
+    </plurals>
+    <plurals name="pop_undo_gone">
+        <item quantity="one">%d kind of message that its app has deleted meanwhile. If it comes back, Cyber Dropdown switches its pop-up on again, as long as it is installed and Shizuku runs.</item>
+        <item quantity="other">%d kinds of messages that their apps have deleted meanwhile. If they come back, Cyber Dropdown switches their pop-ups on again, as long as it is installed and Shizuku runs.</item>
+    </plurals>
+    <string name="pop_undo_hand">Pop-ups you switched off yourself: %s. Switch them on again in the phone\'s settings under Notifications.</string>
+    <string name="pop_undo_lost">The list of changed pop-ups cannot be read. Look in the phone\'s settings under Notifications.</string>
+    <!-- the card the button shows -->
+    <string name="pop_sample">This is how a message comes</string>
+    <string name="pop_sample_text">Pull it down to read all of it</string>
+    <string name="pop_sample_big">Tap it to open the message. Swipe it up and it goes away but stays in the list. Swipe it to the side and the message is gone. Hold it for its settings.</string>
+</resources>

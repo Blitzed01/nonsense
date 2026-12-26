@@ -25,6 +25,7 @@ final class Setup {
 
     static ComponentName drop(Context c) { return new ComponentName(c, DropService.class); }
     static ComponentName notes(Context c) { return new ComponentName(c, NoteService.class); }
+    static ComponentName extra(Context c) { return new ComponentName(c, ExtraService.class); }
 
     // ---- what is there
 
@@ -45,8 +46,9 @@ final class Setup {
     }
 
     /** The accessibility service is switched on. */
-    static boolean listed(Context c) {
-        ComponentName me = drop(c);
+    static boolean listed(Context c) { return listed(c, drop(c)); }
+
+    static boolean listed(Context c, ComponentName me) {
         for (String s : services(c)) if (me.equals(ComponentName.unflattenFromString(s))) return true;
         return false;
     }
@@ -62,9 +64,11 @@ final class Setup {
     }
 
     /** Switches the accessibility service on or off and leaves all others alone. */
-    static boolean list(Context c, boolean on) {
+    static boolean list(Context c, boolean on) { return list(c, drop(c), on); }
+
+    /** One at a time: the extras' service comes and goes on a thread of its own, and each call writes the whole list. */
+    static synchronized boolean list(Context c, ComponentName me, boolean on) {
         LinkedHashSet<String> all = services(c);
-        ComponentName me = drop(c);
         all.removeIf(s -> me.equals(ComponentName.unflattenFromString(s)));
         if (on) all.add(me.flattenToString());
         try {
@@ -121,6 +125,23 @@ final class Setup {
         e.commit();
     }
     private static boolean wanted(Context c) { return Prefs.of(c).getBoolean(WANTED, false); }
+
+    /**
+     * The owner has switched everything off, so the service goes from the phone's list. But while kinds of messages are still without the phone's own pop-up, a call in
+     * one of them is seen only because this service opens its page: then it stays, without a dropdown, until Shizuku has put them back, and goes by itself (see
+     * PopChannels.settle). Any thread.
+     */
+    static void off(Context c, boolean now) {
+        if (now) Prefs.of(c).edit().putBoolean(GOES, true).commit();
+        if (!Prefs.of(c).getBoolean(GOES, false) || !Prefs.on(c) && PopChannels.lowered(c) > 0) return;
+        Prefs.of(c).edit().remove(GOES).commit();
+        if (!Prefs.on(c) && secure(c)) list(c, false);
+    }
+
+    /** It is only still there for that. */
+    static boolean goes(Context c) { return !Prefs.on(c) && Prefs.of(c).getBoolean(GOES, false) && secure(c) && listed(c); }
+
+    private static final String GOES = "goes";
 
     /** This app itself took the service off the list for a moment. Noted before it does so: whatever happens in between, back() puts it there again. */
     private static final String AWAY = "away", AGAIN = "again", TRIES = "again_tries";

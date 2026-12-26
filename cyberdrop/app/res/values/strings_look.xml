@@ -1,0 +1,255 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- the page on which the look is changed -->
+    <string name="customize">Customization</string>
+    <string name="customize_more">Colours, glass, movement, shape and size, with a preview.</string>
+    <string name="look_undo">Undo</string>
+    <string name="look_reset">Reset</string>
+    <!-- the preview -->
+    <string name="look_home">Home</string>
+    <string name="look_dark">Dark app</string>
+    <string name="look_white">White app</string>
+    <string name="look_own">My picture</string>
+    <string name="look_forget">Forget it</string>
+    <string name="look_real">On the real screen</string>
+    <string name="look_pull">Pull down here</string>
+    <string name="look_real_setup">The dropdown is not running yet. Finish the setup on the first page.</string>
+    <string name="look_real_not">The dropdown did not open just now. Please try again.</string>
+    <string name="look_no_picture">That picture could not be opened.</string>
+    <!-- the line below the preview: %1$s is one of the next three, then what is hard to read -->
+    <string name="look_over_white">Over a white app %1$s</string>
+    <string name="look_over_black">Over a black app %1$s</string>
+    <string name="look_on_cards">On cards of this colour %1$s</string>
+    <string name="look_weak_titles">titles are hard to read.</string>
+    <string name="look_weak_texts">grey text is hard to read.</string>
+    <string name="look_weak_icons">icons and the date are hard to read.</string>
+    <string name="look_weak_lit">what is switched on is hard to see.</string>
+    <string name="look_weak_foot">\u201cManage\u201d and \u201cClear all\u201d are hard to read.</string>
+    <string name="look_weak_clock">the clock is hard to read.</string>
+    <string name="look_weak_tiles">icons of switched-off tiles are hard to see.</string>
+    <string name="look_better">Make it readable</string>
+    <string name="look_lighter_icons">Choose a lighter colour for the icons.</string>
+    <string name="look_darker_icons">Choose a darker colour for the icons.</string>
+    <string name="look_less">Let less show through the cards.</string>
+    <!-- a look that was put aside -->
+    <string name="look_deleted_aside">The look is deleted.</string>
+    <string name="look_aside">Your look was put aside after an error.</string>
+    <string name="look_try">Try again</string>
+    <string name="look_delete">Delete</string>
+    <!-- looks -->
+    <string name="looks">Looks</string>
+    <string name="look_today">8T original</string>
+    <string name="look_glass">Glass</string>
+    <string name="look_clear">Clear glass</string>
+    <string name="look_save_this">Save this look</string>
+    <string name="looks_text">These three set glass and movement. Your colours, shape and size stay.</string>
+    <string name="looks_mark">The small mark on a slider is where the look started. Double tap a name to go back to it.</string>
+    <string name="looks_hold">Your own looks bring back everything but the size. Hold one to save over it, rename, copy or delete it.</string>
+    <string name="look_mine">My look %1$d</string>
+    <string name="look_name">Name</string>
+    <string name="look_save">Save</string>
+    <string name="look_replace">Replace</string>
+    <string name="look_cancel">Cancel</string>
+    <string name="look_over">Save over it</string>
+    <string name="look_rename">Rename</string>
+    <string name="look_copy">Copy</string>
+    <string name="look_name_bad">Please choose another name.</string>
+    <string name="look_name_taken">There is a look with this name already.</string>
+    <string name="look_full">There is room for 30 looks. Delete one first.</string>
+    <string name="look_saved">\u201c%1$s\u201d is saved.</string>
+    <string name="look_saved_over">\u201c%1$s\u201d now looks like this.</string>
+    <string name="look_deleted">\u201c%1$s\u201d is deleted.</string>
+    <string name="look_deleted_more">%1$d looks are deleted.</string>
+    <string name="look_in_use">%1$s, in use</string>
+    <string name="look_changed">%1$s, in use, changed</string>
+    <!-- colours -->
+    <string name="look_colours">Colours</string>
+    <string-array name="look_sets">
+        <item>Cyberpunk</item>
+        <item>Red</item>
+        <item>Green</item>
+        <item>Violet</item>
+        <item>Ice</item>
+    </string-array>
+    <string name="look_line">Outline</string>
+    <string name="look_lit">Switched on</string>
+    <string name="look_icon">Icons</string>
+    <string name="look_body">Glass</string>
+    <string name="look_pair">Icons like the outline</string>
+    <!-- for a screen reader: the code of a colour whose picker is open; what the double tap on the name of a slider does -->
+    <string name="look_open">%1$s, open</string>
+    <string name="look_mark">Back to the mark</string>
+    <item type="id" name="look_mark" />
+    <string name="look_before">Before</string>
+    <string name="look_after">Now</string>
+    <string name="look_back">Back to the colour before</string>
+    <string name="look_suits">The last colour suits the outline.</string>
+    <string name="look_code">A colour code has six digits from 0 to 9 and A to F.</string>
+    <!-- glass. %s is where the number goes -->
+    <string name="look_none">This look has no glass.</string>
+    <string name="look_use_glass">Use Glass</string>
+    <string name="look_where">Where the glass is</string>
+    <string name="look_where_behind">Background</string>
+    <string name="look_where_cards">Cards</string>
+    <string name="look_where_tiles">Tiles</string>
+    <!-- in place of the number 0 of the slider -->
+    <string name="look_blur_none">only in cards</string>
+    <string name="look_see_none">solid</string>
+    <string name="look_tint_none">no glass</string>
+    <string name="look_blur">Softness behind the glass</string>
+    <string name="look_dim">Darkness between the cards</string>
+    <string name="look_see">See through the cards</string>
+    <string name="look_rim">Light on the edge</string>
+    <string name="look_bend">Bending at the edge</string>
+    <string name="look_tint">Colour on switched-off tiles</string>
+    <string name="look_glow">Neon glow</string>
+    <string name="look_number" translatable="false">%s</string>
+    <string name="look_percent">%s %%</string>
+    <string name="look_pixels">%s px</string>
+    <string name="look_ground">What lies behind the glass</string>
+    <string name="look_ground_still">Stands still</string>
+    <string name="look_ground_slow">Follows slowly</string>
+    <string name="look_ground_live">Live</string>
+    <string name="look_ground_still_more">One picture when the dropdown opens. Uses the least battery.</string>
+    <string name="look_ground_slow_more">A new picture every second while something moves. Uses little battery.</string>
+    <string name="look_ground_live_more">Your phone softens the screen all the time. Uses the most battery, only while the dropdown is open.</string>
+    <!-- movement -->
+    <string name="look_movement">Movement</string>
+    <string name="look_sweep">Light running over the card</string>
+    <string name="look_press">Reaction to the finger</string>
+    <string name="look_melt">Pieces flow together</string>
+    <string name="look_arrive">When the glass is complete</string>
+    <string name="look_after_part">after %s %% of the pull</string>
+    <string name="look_speed">Speed</string>
+    <string name="look_bounce">Bounce</string>
+    <string name="look_give">Stretch at the end</string>
+    <string name="look_edge">Light once round the card</string>
+    <string name="look_glitch">Glitch</string>
+    <string name="look_off">Off</string>
+    <string name="look_sometimes">Now and then</string>
+    <string name="look_always">Always</string>
+    <string name="look_every">For every look</string>
+    <string name="look_calm">Animations</string>
+    <string name="look_calm_phone">As the phone says</string>
+    <string name="look_calm_less">Calm</string>
+    <string name="look_buzz">Vibration</string>
+    <string name="look_buzz_before">As before</string>
+    <string name="look_buzz_more">More</string>
+    <!-- shape and size -->
+    <string name="look_shape">Shape and size</string>
+    <string name="look_size">Size</string>
+    <string name="look_round">Corners</string>
+    <string name="look_width">Outline</string>
+    <string name="look_no_width">none</string>
+    <string name="look_tiles">Shape of the tiles</string>
+    <string-array name="look_shapes">
+        <item>Circle</item>
+        <item>Rounded square</item>
+        <item>Square</item>
+        <item>Soft square</item>
+        <item>Drop</item>
+    </string-array>
+    <!-- the glass behind the status bar, by the same name as in the extras -->
+    <string name="look_strip">Glass behind the status bar</string>
+    <string name="look_strip_text">You see it in the apps you chose for it, not in the preview.</string>
+    <string name="look_strength">Strength</string>
+    <string name="look_length">Length</string>
+    <string name="look_strip_apps">Choose apps in Extras</string>
+    <!-- extras -->
+    <string name="look_extras">Charging animation, volume bar, edge light and more, in the same look.</string>
+    <string name="look_extras_open">Open Extras</string>
+    <string name="look_safe">None of this touches your wallpaper.</string>
+    <!-- share and back up -->
+    <string name="look_share">Share and back up</string>
+    <string name="look_share_text">A look is one line of text. Send it to somebody, or keep it.</string>
+    <string name="look_copy_this">Copy this look</string>
+    <string name="look_paste">Paste a look</string>
+    <string name="look_to_file">Save all to a file</string>
+    <string name="look_from_file">Open a file</string>
+    <string name="look_file_text">Your own looks are gone when the app is removed. A file keeps them.</string>
+    <string name="look_file_name" translatable="false">cyber-dropdown-looks.txt</string>
+    <string name="look_file_now">Look in use</string>
+    <string name="look_copied">Copied. Paste it wherever you like.</string>
+    <string name="look_taken">Look taken over.</string>
+    <!-- %1$s: one of the app's three looks -->
+    <string name="look_part">What was missing in it is as in %1$s.</string>
+    <string name="look_more">There was another look behind it, which was not read.</string>
+    <plurals name="look_values">
+        <item quantity="one">%1$d value taken over.</item>
+        <item quantity="other">%1$d values taken over.</item>
+    </plurals>
+    <plurals name="look_skipped">
+        <item quantity="one">%1$d word was not understood.</item>
+        <item quantity="other">%1$d words were not understood.</item>
+    </plurals>
+    <string name="look_empty">There is no look in the clipboard.</string>
+    <plurals name="look_added">
+        <item quantity="one">%1$d look added.</item>
+        <item quantity="other">%1$d looks added.</item>
+    </plurals>
+    <plurals name="look_parts">
+        <item quantity="one">Something was missing in %1$d of them. It is as in the app\'s own look.</item>
+        <item quantity="other">Something was missing in %1$d of them. It is as in the app\'s own looks.</item>
+    </plurals>
+    <plurals name="look_had">
+        <item quantity="one">%1$d was there already.</item>
+        <item quantity="other">%1$d were there already.</item>
+    </plurals>
+    <plurals name="look_left">
+        <item quantity="one">There was no room for %1$d more: 30 is the most.</item>
+        <item quantity="other">There was no room for %1$d more: 30 is the most.</item>
+    </plurals>
+    <plurals name="look_written">
+        <item quantity="one">%1$d look is in the file.</item>
+        <item quantity="other">%1$d looks are in the file.</item>
+    </plurals>
+    <string name="look_file_empty">There is no look in this file.</string>
+    <string name="look_file_bad">The file could not be opened.</string>
+    <string name="look_file_unwritten">The file could not be written.</string>
+    <string name="look_no_app">No app on this phone can do that.</string>
+    <!-- all of it back -->
+    <string name="look_all">Reset everything</string>
+    <string name="look_all_sure">Back to the first look? Your own looks stay.</string>
+    <string name="look_yes">Yes</string>
+    <string name="look_no">No</string>
+    <!-- what the preview shows; all of it is made up -->
+    <string name="sample_carrier">Carrier</string>
+    <string name="sample_player">Player</string>
+    <string name="sample_song">Lights over the harbour</string>
+    <string name="sample_artist">Night Drive</string>
+    <string name="sample_chat">Messages</string>
+    <string name="sample_friend">Alex</string>
+    <string name="sample_chat_1">Hey!</string>
+    <string name="sample_chat_2">I have the tickets</string>
+    <string name="sample_chat_3">Are we still on for tonight?</string>
+    <string name="sample_read">Mark as read</string>
+    <string name="sample_loads">Downloads</string>
+    <string name="sample_file">holiday-video.mp4</string>
+    <string name="sample_left">64 % \u2022 2 minutes left</string>
+    <string name="sample_calendar">Calendar</string>
+    <string name="sample_dinner">Dinner with Kim</string>
+    <string name="sample_dinner_more">Today at 19:30, the small place by the river. Bring the photos.</string>
+    <string name="sample_weather">Weather</string>
+    <string name="sample_cloudy">Cloudy, 4\u00b0</string>
+    <string name="sample_rain">Rain after 6 pm</string>
+    <string-array name="sample_apps">
+        <item>Maps</item>
+        <item>Music</item>
+        <item>Weather</item>
+        <item>Clock</item>
+        <item>Notes</item>
+        <item>Sleep</item>
+        <item>Torch</item>
+        <item>Settings</item>
+    </string-array>
+    <string-array name="sample_feed">
+        <item>Today</item>
+        <item>Mira</item>
+        <item>North Ridge</item>
+        <item>Kai and Ada</item>
+        <item>Jo</item>
+        <item>City Library</item>
+        <item>Sam</item>
+        <item>Bike Club</item>
+    </string-array>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="volume_name">Volume bar</string>
+    <string name="volume_text">The volume keys show a bar in this look instead of the phone\'s own.</string>
+    <string name="volume_side">Edge of the screen</string>
+    <string name="volume_right">Right</string>
+    <string name="volume_left">Left</string>
+    <string name="volume_seconds">Goes away after %d seconds</string>
+    <string name="volume_leave">Leave the keys to these apps</string>
+    <string name="volume_leave_more">Tap to choose readers or games that use the volume keys. Cameras are chosen already.</string>
+    <string name="volume_how">Tap the top icon to switch between sound and vibrate. On some phones silent comes after vibrate. While Do Not Disturb is on, it changes nothing.</string>
+    <string name="volume_others">Tap the bottom icon for ring, messages and alarm. Hold it for the phone\'s sound page. A pale line cannot be moved, because the phone keeps it silent at the moment.</string>
+    <string name="volume_own">When a headset, a watch or another app changes the volume, the phone\'s own bar may still appear.</string>
+    <string name="volume_slow">While this is on, the phone sends every key press and touch through one more step. If something feels slow, switch this off.</string>
+    <string name="volume_vain">but the phone did not change the volume, so its own bar has the keys for 30 seconds</string>
+</resources>

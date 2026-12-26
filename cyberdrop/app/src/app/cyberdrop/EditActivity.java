@@ -11,7 +11,6 @@ import android.text.TextPaint;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
-import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -161,7 +160,7 @@ public final class EditActivity extends Activity {
         // ---- drawing
 
         @Override protected void dispatchDraw(Canvas c) {
-            float o = U.f(QsCard.LINE) / 2, r = U.f(QsCard.RADIUS), m = U.f(24), w = getWidth();
+            float o = U.f(QsCard.LINE) / 2, r = U.f(33), m = U.f(24), w = getWidth();
             c.drawRoundRect(m + o, U.dp(4), w - m - o, mineEnd(), r, r, back);
             c.drawRoundRect(m + o, U.dp(4), w - m - o, mineEnd(), r, r, line);
             c.drawRoundRect(m + o, mineEnd() + U.dp(10), w - m - o, restEnd(), r, r, back);
@@ -200,7 +199,7 @@ public final class EditActivity extends Activity {
         private final Runnable lift = () -> {
             if (held == null) return;
             dragging = true;
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            Feel.tick(this, HapticFeedbackConstants.LONG_PRESS, Feel.BEFORE);
             getParent().requestDisallowInterceptTouchEvent(true);
             TileView v = views.get(held);
             v.animate().cancel();
@@ -285,7 +284,7 @@ public final class EditActivity extends Activity {
                 android.widget.Toast.makeText(getContext(), R.string.least, android.widget.Toast.LENGTH_SHORT).show();
                 return;
             }
-            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            Feel.tick(this, HapticFeedbackConstants.VIRTUAL_KEY, Feel.BEFORE);
             requestLayout();
             place(true);
             save();

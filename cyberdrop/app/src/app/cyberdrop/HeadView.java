@@ -32,8 +32,14 @@ final class HeadView extends View {
         setClickable(true);
     }
 
-    /** No strip of its own: the panel draws what lies behind the clock. */
-    void setGlass(boolean on) { setBackgroundColor(on ? 0 : 0xFF000000); }
+    private int lit = Look.YELLOW;
+
+    /** glass: no strip of its own, the panel draws what lies behind the clock. Clock and icons stay white in every look, because it is always dark up here; the colour of a charging battery has to be readable on that. */
+    void skin(Skin s, boolean glass) {
+        setBackgroundColor(glass ? 0 : 0xFF000000);
+        lit = NoteCard.Contrast.readable(s.lit, 0xFF000000, Skin.SIGN);            // without glass too: a battery filled with black would look empty
+        invalidate();
+    }
 
     /** Middle of the text, from the top. */
     void setCentre(float y) {
@@ -54,7 +60,7 @@ final class HeadView extends View {
         c.drawText(info.clock, side, base, text);
         // battery, drawn in OnePlus's 12 x 20 grid: the outline, and the inside filled from below
         float w = U.dp(8.94f), h = U.dp(14.9f), right = getWidth() - side, top = cy - h / 2, g = w / 12;
-        int color = info.saver ? 0xFFFFB61F : info.charging ? Look.YELLOW : 0xFFFFFFFF;
+        int color = info.saver ? 0xFFFFB61F : info.charging ? lit : 0xFFFFFFFF;
         fill.setColor(color);
         c.drawRect(right - w + g, top + (18.5f - 16 * U.clamp01(info.battery / 100f)) * g, right - g, top + 18.5f * g, fill);
         Drawable[] parts = info.charging ? new Drawable[] {frame, boltEdge, bolt} : new Drawable[] {frame};

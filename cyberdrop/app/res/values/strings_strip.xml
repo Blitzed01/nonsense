@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="strip_name">Glass behind the status bar</string>
+    <string name="strip_text">Softens the hard edge some apps draw below the clock. The Glass check shows whether your phone can do it.</string>
+    <string name="strip_text_known">Softens the hard edge some apps draw below the clock.</string>
+    <string name="strip_apps">Only in these apps</string>
+    <string name="strip_apps_more">Tap to choose apps with a hard edge at the top. Leave out banking apps.</string>
+    <string name="strip_title">Keep the app\'s title sharper</string>
+    <string name="strip_title_more">The glass ends sooner, so the edge may show a little.</string>
+    <string name="strip_look">Strength %1$d %%, length %2$d. Both belong to your look.</string>
+    <string name="strip_look_open">Change them in Customization</string>
+    <string name="strip_facts">It goes away in full screen, sideways and in split screen. If the phone allows no live blur, you may get a soft fade in the app\'s own colour.</string>
+    <string name="strip_power">The live blur runs as long as one of these apps is in front, so it may use some battery. It stops while the phone saves power.</string>
+    <string name="strip_right">It may need the right \"Appear on top\". It borrows that through Shizuku and puts it back when you switch it off.</string>
+    <!-- how it is, behind "On, " -->
+    <string name="strip_none">but no app is chosen</string>
+    <string name="strip_idle">waiting for one of your apps</string>
+    <string name="strip_glass">with live blur</string>
+    <string name="strip_tried">tried %s. The Glass check tells whether you can see it.</string>
+    <string name="strip_fade">last time as a soft fade: no live blur at the moment</string>
+    <string name="strip_fade_look">last time as a soft fade: your look has no glass</string>
+    <string name="strip_fade_check">last time as a soft fade: no blur looked right in the Glass check</string>
+    <string name="strip_fade_frozen">last time as a soft fade: your phone\'s live blur stands still</string>
+    <string name="strip_pale">with live blur in a paler window, so some of the edge stays, the app may ignore taps, and the phone shows a notice as long as it is there</string>
+    <string name="strip_dark">stayed away last time: the colour at the top was not known</string>
+    <string name="strip_under">stayed away last time: the app draws behind the clock itself</string>
+    <string name="strip_cannot">stayed away last time: the phone refused it</string>
+    <string name="strip_taken">stayed away last time: the right to appear on top was taken away. Switch this off and on to borrow it again.</string>
+    <string name="strip_away">The right to appear on top was taken away. Switch this off and on to borrow it again.</string>
+    <string name="strip_remains">The right to appear on top is put back as soon as Shizuku runs.</string>
+</resources>
